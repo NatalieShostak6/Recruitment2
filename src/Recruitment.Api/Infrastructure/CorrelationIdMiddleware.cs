@@ -24,7 +24,7 @@ public sealed partial class CorrelationIdMiddleware(RequestDelegate next, ILogge
         context.Items[ItemKey] = correlationId;
         context.Response.Headers[HeaderName] = correlationId;
 
-        using (logger.BeginScope(new Dictionary<string, object> { [ItemKey] = correlationId }))
+        using (logger.BeginScope("CorrelationId:{CorrelationId}", correlationId))
         {
             await next(context);
         }

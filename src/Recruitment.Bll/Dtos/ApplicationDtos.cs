@@ -136,7 +136,7 @@ public sealed class ChangeStatusDto
 /// <summary>Створення офера (можливе лише з етапу Interview).</summary>
 public sealed class CreateOfferDto
 {
-    [Range(typeof(decimal), "0.01", "1000000000")]
+    [Range(typeof(decimal), "0.01", "1000000000", ParseLimitsInInvariantCulture = true, ConvertValueInInvariantCulture = true)]
     public decimal Salary { get; set; }
 
     [Required, AllowedValues("USD", "EUR", "UAH")]

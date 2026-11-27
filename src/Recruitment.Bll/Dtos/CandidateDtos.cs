@@ -38,7 +38,7 @@ public sealed class CandidateProfileInputDto
     [Url, StringLength(300)]
     public string? LinkedInUrl { get; set; }
 
-    [Range(typeof(decimal), "0.01", "1000000000")]
+    [Range(typeof(decimal), "0.01", "1000000000", ParseLimitsInInvariantCulture = true, ConvertValueInInvariantCulture = true)]
     public decimal? ExpectedSalary { get; set; }
 
     [Required, AllowedValues("USD", "EUR", "UAH")]
