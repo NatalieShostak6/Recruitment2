@@ -13,7 +13,7 @@ GO
 USE HiringDb;
 GO
 
-# 1. Candidates — кандидат. Коренева сутність агрегату «Кандидат».
+-- 1. Candidates — кандидат. Коренева сутність агрегату «Кандидат».
 IF OBJECT_ID(N'dbo.Candidates', N'U') IS NULL
 CREATE TABLE dbo.Candidates
 (
