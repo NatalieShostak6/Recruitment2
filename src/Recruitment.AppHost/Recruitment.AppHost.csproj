@@ -15,8 +15,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- API збирається разом з AppHost; збірку не копіюємо: це окремий процес, який запускає AddDotnetProject. -->
+    <!-- Обидва API збираються разом з AppHost; збірку не копіюємо: це окремий процес, який запускає AddDotnetProject. -->
     <ProjectReference Include="..\Recruitment.Api\Recruitment.Api.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\VacancyCatalog.Api\VacancyCatalog.Api.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
 </Project>

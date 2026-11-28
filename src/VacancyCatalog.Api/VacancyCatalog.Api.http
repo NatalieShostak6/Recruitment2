@@ -1,0 +1,110 @@
+### Vacancy Catalog API (Лаб. 03). VS Code REST Client або Visual Studio.
+@base = https://localhost:7171
+
+### --- Пагінація, фільтрація, сортування (усе в SQL) ---
+
+### Друга сторінка по 5: totalCount = усі записи в БД; метадані також у X-Total-Count / Link
+GET {{base}}/api/vacancies?page=2&pageSize=5
+
+### Віддалені вакансії, найвища зарплата згори
+GET {{base}}/api/vacancies?workMode=Remote&sortBy=salary&sortDir=desc
+
+### Відкриті вакансії, що вимагають Docker (фільтр через M:N), лише в USD від 4000
+GET {{base}}/api/vacancies?skill=Docker&isOpen=true&currency=USD&minSalary=4000
+
+### Пошук у назві вакансії/компанії, сортування за назвою
+GET {{base}}/api/vacancies?search=Engineer&sortBy=title&sortDir=asc
+
+### 400: невідоме поле сортування і page=0
+GET {{base}}/api/vacancies?page=0&sortBy=password
+
+### --- Три способи завантаження пов'язаних даних ---
+
+### Eager loading: картка вакансії одним SQL-запитом
+GET {{base}}/api/vacancies/1
+
+### Explicit loading: компанія (1 запит) ...
+GET {{base}}/api/companies/3
+
+### ... і з вакансіями — другий запит лише тепер
+GET {{base}}/api/companies/3?includeVacancies=true
+
+### LINQ через проміжну сутність M:N: де Docker потрібен на рівні Advanced+
+GET {{base}}/api/skills/11/vacancies?minLevel=Advanced&openOnly=true
+
+### Друга специфікація (компанії) з проєкцією в SQL
+GET {{base}}/api/companies?sortBy=openVacancies&sortDir=desc
+
+### --- Створення, 201 / 400 / 404 / 409 ---
+
+### 201 Created + Location
+POST {{base}}/api/vacancies
+Content-Type: application/json
+
+{
+  "companyId": 1,
+  "departmentId": 1,
+  "title": "Middle .NET Developer",
+  "slug": "softonix-middle-dotnet",
+  "seniorityLevel": "Middle",
+  "workMode": "Remote",
+  "salaryMin": 3000,
+  "salaryMax": 4000,
+  "currency": "USD",
+  "skills": [
+    { "skillId": 1, "requiredLevel": "Advanced", "isMandatory": true },
+    { "skillId": 3, "requiredLevel": "Intermediate", "isMandatory": false }
+  ]
+}
+
+### 409: той самий slug ще раз (повторіть запит вище)
+
+### 400: порожня назва (DataAnnotations) — помилки по полях
+POST {{base}}/api/vacancies
+Content-Type: application/json
+
+{ "companyId": 1, "title": "", "slug": "empty-title" }
+
+### 400: некоректний slug і вилка Min > Max (FluentValidation)
+POST {{base}}/api/vacancies
+Content-Type: application/json
+
+{ "companyId": 1, "title": "Valid title", "slug": "Not A Slug", "salaryMin": 5000, "salaryMax": 100 }
+
+### 400: відділ іншої компанії (перевірка сервісу з даними БД)
+POST {{base}}/api/vacancies
+Content-Type: application/json
+
+{ "companyId": 1, "departmentId": 6, "title": "Valid title", "slug": "wrong-department" }
+
+### 404 у форматі ProblemDetails
+GET {{base}}/api/vacancies/999999
+
+### --- Бізнес-операції сутності ---
+
+### Публікація (204); повторна — 409 «already open». Id — з Location вище
+POST {{base}}/api/vacancies/9/publish
+
+### Зміна зарплатної вилки
+PUT {{base}}/api/vacancies/9/salary
+Content-Type: application/json
+
+{ "salaryMin": 3500, "salaryMax": 4500, "currency": "EUR" }
+
+### 409: навичка вже є у вакансії
+POST {{base}}/api/vacancies/9/skills
+Content-Type: application/json
+
+{ "skillId": 1, "requiredLevel": "Expert" }
+
+### 409: компанію з відкритими вакансіями видалити не можна
+DELETE {{base}}/api/companies/1
+
+### 204: м'яке видалення вакансії (slug звільняється)
+DELETE {{base}}/api/vacancies/9
+
+### 409: навичка з такою назвою вже є (колація нечутлива до регістру)
+POST {{base}}/api/skills
+Content-Type: application/json
+
+{ "name": "C#", "category": "Technical" }
