@@ -1,0 +1,68 @@
+##### ШЛЮЗ: перелік маршрутів (Order — пріоритет, менше = вище)
+== GET / -> 200 0.013743s
+X-Correlation-Id: bb9382cc-60c3-4585-83b7-bb5c6879a0e9
+{"service":"Recruitment API Gateway","routes":[{"routeId":"aggregator","path":"/api/aggregator/{**catch-all}","clusterId":"aggregator","order":1},{"routeId":"hiring-vacancies","path":"/api/hiring/vacancies/{**catch-all}","clusterId":"hiring","order":5},{"routeId":"hiring-applications","path":"/api/applications/{**catch-all}","clusterId":"hiring","order":10},{"routeId":"hiring-candidates","path":"/api/candidates/{**catch-all}","clusterId":"hiring","order":10},{"routeId":"catalog-companies","path":"/api/companies/{**catch-all}","clusterId":"catalog","order":10},{"routeId":"talent-interview-notes","path":"/api/interview-notes/{**catch-all}","clusterId":"talent","order":10},{"routeId":"talent-resumes","path":"/api/resumes/{**catch-all}","clusterId":"talent","order":10},{"routeId":"catalog-skills","path":"/api/skills/{**catch-all}","clusterId":"catalog","order":10},{"routeId":"catalog-vacancies","path":"/api/vacancies/{**catch-all}","clusterId":"catalog","order":10}]}
+
+##### GET через Gateway до кожного мікросервісу (у кожній відповіді — X-Correlation-Id)
+== GET /api/candidates/1 -> 200 0.013528s
+x-correlation-id: c29002cd-0ac9-431c-8ab7-7f61fe89ed12
+{"id":1,"email":"olena.kravets@example.com","fullName":"Олена Кравець","phone":"+380671112233","source":"LinkedIn","createdAt":"2026-11-28T21:31:44.167","updatedAt":"2026-11-28T21:34:12.723","rowVersion":"AAAAAAAAJxE=","profile":{"headline":"Senior .NET Developer, 7 років досвіду","linkedInUrl":"https://linkedin.com/in/olena-kravets","expectedSalary":5200.00,"currency":"USD","readyToRelocate":false,"noticePeriodDays":14}}
+
+== GET /api/applications?vacancyId=1 -> 200 0.074961s
+x-correlation-id: ba98e0f5-0a52-4247-a27b-2c79e7a73b5a
+{"items":[{"applicationId":2,"candidateId":2,"candidateName":"Андрій Бондар","candidateEmail":"andrii.bondar@example.com","vacancyId":1,"vacancyTitle":"Senior .NET Developer","companyName":"Softonix","status":"Rejected","score":6,"appliedAt":"2026-11-28T21:31:44.336","offerSalary":null,"offerStatus":null},{"applicationId":1,"candidateId":1,"candidateName":"Олена Кравець","candidateEmail":"olena.kravets@example.com","vacancyId":1,"vacancyTitle":"Senior .NET Developer","com
+== GET /api/hiring/vacancies/1 -> 200 0.034259s
+x-correlation-id: 29b29af2-52d1-4e75-a741-39f894697d32
+{"id":1,"title":"Senior .NET Developer","companyName":"Softonix","departmentName":"Backend","isOpen":true,"syncedAt":"2026-11-28T21:31:44.146"}
+
+== GET /api/vacancies?page=1&pageSize=2 -> 200 0.318029s
+x-correlation-id: f2498b53-049a-40cc-a052-4703aba7b88a
+{"items":[{"id":7,"title":"DevOps Engineer","slug":"greencity-devops-engineer","companyId":3,"companyName":"GreenCity Tech","departmentName":"Platform","seniorityLevel":"Senior","employmentType":"FullTime","workMode":"Remote","city":null,"salaryMin":4000.00,"salaryMax":5500.00,"currency":"USD","isOpen":true,"publishedAt":"2026-09-12T14:20:00"},{"id":6,"title":"Frontend Developer (React)","slug":"greencity-frontend-react","companyId":3,"companyName":"GreenCity Tech","departmentName":"Web","senior
+== GET /api/companies/1 -> 200 0.102858s
+x-correlation-id: 618eca21-9ef6-42a9-9c77-8a1113d40a9d
+{"id":1,"name":"Softonix","slug":"softonix","industry":"IT Outsourcing","websiteUrl":"https://softonix.example","profile":{"about":"Продуктова та аутсорс-розробка на .NET і React. Офіси у Львові та Варшаві.","foundedYear":2014,"employeeCount":180,"logoUrl":"/logos/softonix.svg"},"departments":[{"id":1,"name":"Backend","costCenter":"SX-BE"},{"id":2,"name":"Quality","costCenter":"SX-QA"},{"id":3,"name":"Design","costCenter":"SX-DS"}],"vacancies":n
+== GET /api/resumes?limit=1 -> 200 0.092965s
+x-correlation-id: ff432f7a-dde4-4685-a1cc-761c20b934e4
+{"items":[{"id":"650000000000000000001006","candidateId":8,"candidateFullName":"Петро Лисенко","source":"JobBoard","headline":null,"skills":[{"name":"English B2+","years":null,"level":null}],"tags":[],"updatedAt":"2026-09-25T18:05:00Z","version":0}],"limit":1,"nextCursor":"650000000000000000001006","hasMore":true}
+
+== GET /api/interview-notes?applicationId=1 -> 200 0.013183s
+x-correlation-id: cf157350-a983-45fb-94bf-85581d62239f
+{"items":[{"id":"650000000000000000002002","applicationId":1,"resumeId":"650000000000000000001001","vacancyTitle":"Senior .NET Developer","round":2,"stage":"Final","interviewerName":"Ірина Іванова","totalScore":9,"recommendation":"Hire","commentsCount":0,"createdAt":"2026-09-15T11:00:00Z","version":0},{"id":"650000000000000000002001","applicationId":1,"resumeId":"650000000000000000001001","vacancyTitle":"Senior .NET Developer","round":1,"stage":"Technical","interviewerName":"Тара
+##### ЗАПИС через Gateway: POST -> PUT -> DELETE кандидата
+== POST /api/candidates -> 201 0.091248s
+Location: https://localhost:7067/api/candidates/10002
+x-correlation-id: 8d919199-eee7-4716-a53b-531c6c2f60af
+{"id":10002,"email":"lab05.demo.24591@example.com","fullName":"Lab Five Demo","phone":null,"source":"Website","createdAt":"2026-11-28T21:34:52.376","updatedAt":null,"rowVersion":"AAAAAAAAJyE=","profile":{"headline":null,"linkedInUrl":null,"expectedSalary":null,"currency":"USD","readyToRelocate":false,"noticePeriodDays":14}}
+
+== PUT /api/candidates/10002 -> 200 0.037979s
+x-correlation-id: 032779d9-81b8-4c13-866b-39e0ea3ff20c
+{"id":10002,"email":"lab05.demo.24591@example.com","fullName":"Lab Five Demo (updated)","phone":null,"source":"Referral","createdAt":"2026-11-28T21:34:52.376","updatedAt":"2026-11-28T21:34:52.745","rowVersion":"AAAAAAAAJyM=","profile":{"headline":null,"linkedInUrl":null,"expectedSalary":null,"currency":"USD","readyToRelocate":false,"noticePeriodDays":14}}
+
+== DELETE /api/candidates/10002 -> 204 0.091562s
+x-correlation-id: ee2e631c-8163-4d2e-96e2-ba41a8ff7e01
+
+
+== GET /api/candidates/10002 -> 404 0.026020s
+x-correlation-id: 4a13d8d4-7e93-4f4b-854a-a9ae6b7c11ca
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"Resource not found.","status":404,"detail":"Candidate with key '10002' was not found.","instance":"GET /api/candidates/10002","traceId":"00-d9939e7ef2961c022c573dcabe3267a1-4149222ed35988b4-03","correlationId":"4a13d8d4-7e93-4f4b-854a-a9ae6b7c11ca"}
+
+##### AGGREGATOR: картка заявки (Task.WhenAll: кандидат, вакансія з каталогу, співбесіди + резюме)
+== GET /api/aggregator/applications/1/full -> 200 0.035850s
+x-correlation-id: lab05-demo-card-19412
+{"application":{"id":1,"status":"Hired","score":9,"appliedAt":"2026-11-28T21:31:44.261","closedAt":"2026-11-28T21:31:44.315","vacancyTitleAtApply":"Senior .NET Developer","companyNameAtApply":"Softonix","history":[{"to":"Applied","at":"2026-11-28T21:31:44.261","by":"recruiter.ivanova","note":"Заявку подано"},{"from":"Applied","to":"Screening","at":"2026-11-28T21:31:44.295","by":"recruiter.ivanova","note":"Резюме відповідає вимогам"},{"from":"Screening","to":"Interview","at":"2026-11-28T21:31:44.299","by":"recruiter.ivanova","note":"Технічна співбесіда 12.09"},{"from":"Interview","to":"Offer","at":"2026-11-28T21:31:44.311","by":"hr.director","note":"Офер сформовано й надіслано"},{"from":"Offer","to":"Hired","at":"2026-11-28T21:31:44.315","by":"hr.director","note":"Офер прийнято, вихід 03.11"}],"offer":{"salary":5200.00,"currency":"USD","startDate":"2026-11-03","status":"Accepted"}},"candidate":{"id":1,"fullName":"Олена Кравець","email":"olena.kravets@example.com","phone":"+380671112233","source":"LinkedIn","headline":"Senior .NET Developer","expectedSalary":5200.00,"salaryCurrency":"USD","readyToRelocate":false,"resumeId":"650000000000000000001001","resumeSummary":"Сім років на бекенді: мікросервіси, ASP.NET Core, SQL Server, черги повідомлень.","skills":[{"name":"C#","years":7,"level":"Expert"},{"name":"ASP.NET Core","years":6,"level":"Expert"},{"name":"SQL Server","years":7,"level":"Advanced"},{"name":"Dapper","years":3,"level":"Advanced"},{"name":"Docker","years":4,"level":"Intermediate"}],"tags":["dotnet","backend","senior"]},"vacancy":{"id":1,"title":"Senior .NET Developer","company":"Softonix","department":"Backend","seniority":"Senior","employmentType":"FullTime","workMode":"Hybrid","city":"Львів","salary":{"min":4500.00,"max":6000.00,"currency":"USD"},"isOpen":true,"publishedAt":"2026-08-14T09:00:00","requiredSkills":[{"name":"C#","level":"Expert","mandatory":true},{"name":"ASP.NET Core","level":"Advanced","mandatory":true},{"name":"Dapper","level":"Intermediate","mandatory":false},{"name":"SQL Server","level":"Advanced","mandatory":true},{"name":"Docker","level":"Intermediate","mandatory":false},{"name":"English B2+","level":"Advanced","mandatory":true},{"name":"Менторство","level":"Intermediate","mandatory":false}]},"interviews":{"rounds":2,"averageScore":8.8,"latestRecommendation":"Hire","notes":[{"id":"650000000000000000002001","round":1,"stage":"Technical","interviewer":"Тарас Гнатюк","totalScore":8.7,"recommendation":"StrongHire","comments":2,"heldAt":"2026-09-12T13:00:00Z"},{"id":"650000000000000000002002","round":2,"stage":"Final","interviewer":"Ірина Іванова","totalScore":9,"recommendation":"Hire","comments":0,"heldAt":"2026-09-15T11:00:00Z"}]},"skillMatch":{"requiredCount":7,"matchedCount":5,"matchPercent":71,"matched":["C#","ASP.NET Core","Dapper","SQL Server","Docker"],"missingMandatory":["English B2+"],"missingOptional":["Менторство"]},"warnings":[],"sources":[{"service":"recruitment-api","resource":"application 1","status":"ok","elapsedMs":6},{"service":"recruitment-api","resource":"candidate 1","status":"ok","elapsedMs":4},{"service":"vacancy-catalog-api","resource":"vacancy 1","status":"ok","elapsedMs":17},{"service":"talent-profiles-api","resource":"interview notes of application 1","status":"ok","elapsedMs":10},{"service":"talent-profiles-api","resource":"resume 650000000000000000001001","status":"ok","elapsedMs":8}]}
+
+##### AGGREGATOR: воронка вакансії (усі три сервіси паралельно)
+== GET /api/aggregator/vacancies/1/pipeline -> 200 0.058941s
+x-correlation-id: 22730d43-8703-46b5-8d37-8e5f22b60673
+{"vacancyId":1,"vacancy":{"id":1,"title":"Senior .NET Developer","company":"Softonix","department":"Backend","seniority":"Senior","employmentType":"FullTime","workMode":"Hybrid","city":"Львів","salary":{"min":4500.00,"max":6000.00,"currency":"USD"},"isOpen":true,"publishedAt":"2026-08-14T09:00:00","requiredSkills":[{"name":"C#","level":"Expert","mandatory":true},{"name":"ASP.NET Core","level":"Advanced","mandatory":true},{"name":"Dapper","level":"Intermediate","mandatory":false},{"name":"SQL Server","level":"Advanced","mandatory":true},{"name":"Docker","level":"Intermediate","mandatory":false},{"name":"English B2+","level":"Advanced","mandatory":true},{"name":"Менторство","level":"Intermediate","mandatory":false}]},"applications":{"total":2,"byStatus":{"Hired":1,"Rejected":1},"candidates":[{"applicationId":1,"candidateId":1,"candidateName":"Олена Кравець","status":"Hired","score":9,"appliedAt":"2026-11-28T21:31:44.261","offerStatus":"Accepted"},{"applicationId":2,"candidateId":2,"candidateName":"Андрій Бондар","status":"Rejected","score":6,"appliedAt":"2026-11-28T21:31:44.336"}]},"interviews":{"rounds":2,"averageScore":8.85,"recommendations":{"Hire":1,"StrongHire":1}},"warnings":[],"sources":[{"service":"vacancy-catalog-api","resource":"vacancy 1","status":"ok","elapsedMs":9},{"service":"recruitment-api","resource":"applications for vacancy 1","status":"ok","elapsedMs":21},{"service":"talent-profiles-api","resource":"interview stats by v
+##### AGGREGATOR: неіснуюча заявка -> 404 ProblemDetails з correlationId і traceId
+== GET /api/aggregator/applications/9999/full -> 404 0.024673s
+x-correlation-id: e78deb7a-233e-46cc-8857-cf11f6897ae8
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"Application not found","status":404,"detail":"Application 9999 does not exist.","traceId":"00-558b100ee0a49c76127e55dfe53a630b-ef9562e762113908-03","correlationId":"e78deb7a-233e-46cc-8857-cf11f6897ae8"}
+
+##### ПОРІВНЯННЯ: той самий ендпоінт напряму, в обхід Gateway
+(CorrelationId генерує вже сам сервіс; у логах немає записів gateway про маршрут, тривалість і розмір)
+== GET https://localhost:7067/api/candidates/1 -> 200 0.023722s
+X-Correlation-Id: b656f2ff-baa9-4c74-bdd1-5f24cb2e518c
+{"id":1,"email":"olena.kravets@example.com","fullName":"Олена Кравець","phone":"+380671112233","source":"LinkedIn","createdAt":"2026-11-28T21:31:44.167","updatedAt":"2026-11-28T21:34:12.723","rowVersion":"AAAAAAAAJxE=","profile":{"headline":"Senior .NET Developer, 7 років досвіду","linkedInUrl":"https://linkedin.com/in/olena-kravets","expectedSalary":5200.00,"currency":"USD","readyToRelocate":false,"noticePeriodDays":14}}
+
