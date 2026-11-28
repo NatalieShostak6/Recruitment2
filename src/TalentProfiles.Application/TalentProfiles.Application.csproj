@@ -1,0 +1,36 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    APPLICATION (Use Cases) — сценарії використання: команди й запити MediatR, валідатори, pipeline behaviors.
+    Залежить ЛИШЕ від Domain. Потрібні зовнішні сервіси (репозиторії, читальні запити) описані тут або в Domain
+    інтерфейсами, а реалізує їх Infrastructure.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- XML-коментарі команд і DTO потрапляють у Swagger -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TalentProfiles.Domain\TalentProfiles.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- AutoMapper 15+ і MediatR 13+ — Lucky Penny Software, один Community-ключ на обидва (LuckyPenny:LicenseKey). -->
+    <PackageReference Include="AutoMapper" Version="17.0.0" />
+    <PackageReference Include="FluentValidation" Version="12.2.0" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.2.0" />
+    <!-- AddMediatR() вбудований у MediatR з версії 12: MediatR.Extensions.Microsoft.DependencyInjection не потрібен. -->
+    <PackageReference Include="MediatR" Version="15.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="TalentProfiles.Tests" />
+  </ItemGroup>
+
+</Project>
