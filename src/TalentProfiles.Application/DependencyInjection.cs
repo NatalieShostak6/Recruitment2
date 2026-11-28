@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TalentProfiles.Application.Common.Behaviors;
@@ -32,6 +33,10 @@ public static class DependencyInjection
         });
 
         services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
+
+        // Стандартні повідомлення FluentValidation інакше залежать від мови ОС сервера (uk-UA → українською),
+        // а власні — англійською. API відповідає однією мовою незалежно від машини.
+        ValidatorOptions.Global.LanguageManager.Culture = CultureInfo.GetCultureInfo("en");
         return services;
     }
 }

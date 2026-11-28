@@ -13,8 +13,7 @@ internal sealed class InterviewNoteQueries(MongoDbContext context, IMapper mappe
     // Проєкція у форму InterviewNoteSummaryDto: масив comments не передається, лише його довжина ($size).
     private static readonly BsonDocument SummaryProjection = new()
     {
-        { "_id", 0 },
-        { "id", new BsonDocument("$toString", "$_id") },
+        { "_id", new BsonDocument("$toString", "$_id") }, // Id у DTO ↔ _id; ObjectId → рядок
         { "applicationId", 1 },
         { "resumeId", new BsonDocument("$toString", "$resumeId") },
         { "vacancyTitle", 1 },

@@ -14,8 +14,8 @@ public sealed class CreateInterviewNoteCommandValidator : AbstractValidator<Crea
         RuleFor(x => x.Interviewer).NotNull().SetValidator(new InterviewerInputValidator());
         Include(new InterviewAssessmentValidator<CreateInterviewNoteCommand>());
 
-        // Асинхронні правила із запитом до MongoDB — лише коли синтаксично все гаразд,
-        // щоб не робити зайвих звернень до БД для явно некоректного запиту.
+        // Асинхронні правила із запитом до MongoDB виконуються лише тоді, коли коректні поля, від яких вони
+        // залежать (валідний ObjectId, додатний applicationId, раунд у діапазоні), — інакше запит до БД безглуздий.
         RuleFor(x => x.ResumeId)
             .MustAsync(async (id, ct) => await resumes.ExistsAsync(ObjectId.Parse(id), ct))
             .WithMessage("Resume '{PropertyValue}' does not exist.")
