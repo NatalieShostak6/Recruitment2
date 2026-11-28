@@ -1,26 +1,33 @@
-# Recruitment — Vacancy Catalog API (Практичне заняття №3)
+# Recruitment — Talent Profiles API (Практичне заняття №4)
 
-**Тема:** ASP.NET. Тришарова архітектура на базі Entity Framework Core.
-**Що це:** мікросервіс контексту **Vacancy Catalog** на реляційній базі **Проєкту №2** з Лаб. 01 (`VacancyCatalogDb`): компанії, профілі компаній, відділи, навички, вакансії та зв'язок «вакансія ↔ навичка». Схема бази тепер **генерується з C#-моделей міграціями EF Core (Code-First)**, а доступ до даних — Repository / Unit of Work на EF Core замість ручного ADO.NET/Dapper з Лаб. 02.
+**Тема:** ASP.NET. Clean Architecture при розробці веб-додатків на базі MongoDB, принципі CQRS та патерні Mediator.
 
-> Попередні роботи: Лаб. 01 (проєктування трьох баз) — [docs/lab01-databases.md](docs/lab01-databases.md); Лаб. 02 (Hiring API на ADO.NET + Dapper) — [docs/lab02-hiring-api.md](docs/lab02-hiring-api.md). Обидва мікросервіси живуть в одному рішенні й запускаються однією командою.
+**Що це:** мікросервіс контексту **Talent Profiles** на MongoDB-базі **Проєкту №3** з Лаб. 01 (`talent_profiles`): резюме кандидатів і нотатки інтерв'юерів за раундами співбесід. Він побудований за Clean Architecture і має чотири шари з правильним напрямком залежностей. Кожна операція API — окрема команда чи запит MediatR. Некоректні дані відсіюють pipeline behaviors ще до обробника. Документи в MongoDB мають ту саму структуру, що й у Лаб. 01.
+
+> Попередні роботи живуть у тому самому рішенні й запускаються тією ж командою:
+> Лаб. 01 — [docs/lab01-databases.md](docs/lab01-databases.md);
+> Лаб. 02 (Hiring API, ADO.NET + Dapper) — [docs/lab02-hiring-api.md](docs/lab02-hiring-api.md);
+> Лаб. 03 (Vacancy Catalog API, EF Core) — [docs/lab03-vacancy-catalog.md](docs/lab03-vacancy-catalog.md).
 
 ---
 
 ## Зміст
 
 1. [Швидкий старт](#1-швидкий-старт)
-2. [Міграції EF Core](#2-міграції-ef-core)
-3. [Схема рішення](#3-схема-рішення)
-4. [Частина 1. Модель, Fluent API, зв'язки](#4-частина-1-модель-fluent-api-звязки)
-5. [Частина 2. Repository / Unit of Work, три способи завантаження](#5-частина-2-repository--unit-of-work-три-способи-завантаження)
-6. [Частина 3. BLL, DTO, AutoMapper, Web API](#6-частина-3-bll-dto-automapper-web-api)
-7. [Частина 4. Сідінг, пагінація, валідація, помилки, Serilog, специфікації](#7-частина-4-сідінг-пагінація-валідація-помилки-serilog-специфікації)
-8. [Тести](#8-тести)
-9. [Що здається](#9-що-здається)
-10. [Робота з Git](#10-робота-з-git)
-11. [Відповідність критеріям приймання](#11-відповідність-критеріям-приймання)
-12. [Відповіді на контрольні питання](#12-відповіді-на-контрольні-питання)
+2. [Схема шарів](#2-схема-шарів)
+3. [Частина 1. Структура рішення й пакети](#3-частина-1-структура-рішення-й-пакети)
+4. [Частина 2. Домен: сутності й Value Objects](#4-частина-2-домен-сутності-й-value-objects)
+5. [Частина 3. CQRS з MediatR](#5-частина-3-cqrs-з-mediatr)
+6. [Частина 4. Pipeline Behaviors](#6-частина-4-pipeline-behaviors)
+7. [Частина 5. Інфраструктура MongoDB](#7-частина-5-інфраструктура-mongodb)
+8. [Частина 6. Web API, AutoMapper, пагінація](#8-частина-6-web-api-automapper-пагінація)
+9. [Частина 7. Обробка помилок і валідація](#9-частина-7-обробка-помилок-і-валідація)
+10. [Частина 8. Сідінг, індекси, конфігурація](#10-частина-8-сідінг-індекси-конфігурація)
+11. [Тести](#11-тести)
+12. [Що здається](#12-що-здається)
+13. [Робота з Git](#13-робота-з-git)
+14. [Відповідність критеріям приймання](#14-відповідність-критеріям-приймання)
+15. [Відповіді на контрольні питання](#15-відповіді-на-контрольні-питання)
 
 ---
 
@@ -30,439 +37,474 @@
 
 | Що | Версія | Перевірка |
 |---|---|---|
-| .NET SDK | 10.0 (LTS) | `dotnet --list-sdks` |
+| .NET SDK | 10.0 | `dotnet --list-sdks` |
 | Docker Desktop | запущений | `docker info` |
-| dotnet-ef | 10.0.15, локальний інструмент репозиторію | `dotnet tool restore` |
 | Довірений dev-сертифікат HTTPS | — | `dotnet dev-certs https --trust` (один раз) |
+| MongoDB Compass або mongosh | будь-яка | для перегляду документів і індексів |
 
 ### 1.2. Запуск однією командою (Aspire)
 
 ```bash
 git clone https://github.com/NatalieShostak6/Recruitment2.git
 cd Recruitment2
-git checkout lab-03
+git checkout lab-04
 dotnet run --project src/Recruitment.AppHost
 ```
 
-Aspire піднімає контейнер SQL Server, створює бази `HiringDb` і `VacancyCatalogDb` і запускає обидва API. **`vacancy-catalog-api`** стартує з `Database__ApplyMigrations=true` і `Database__Seed=true`: перед прийомом запитів він застосовує міграції (`MigrateAsync`) і виконує ідемпотентний сідінг. У консолі з'являється посилання на Aspire Dashboard; у рядку `vacancy-catalog-api` є посилання **Swagger UI** (`https://localhost:7171/swagger`).
+Aspire піднімає контейнери SQL Server і **MongoDB** та запускає всі три API. Сервіс **`talent-profiles-api`** отримує рядок підключення `ConnectionStrings__TalentProfilesDb` (база `talent_profiles`). Ще до прийому запитів він створює колекції з JSON Schema й індекси, а потім наповнює порожні колекції документами Лаб. 01. У рядку `talent-profiles-api` в Aspire Dashboard є посилання **Swagger UI** (`https://localhost:7174/swagger`). Рядок підключення до MongoDB для Compass (з логіном і паролем, які згенерував Aspire) видно в деталях ресурсу `talent-profiles-api` — змінна оточення `ConnectionStrings__TalentProfilesDb`.
 
-### 1.3. Запуск без Aspire (SQL Server з `docker-compose.yml` Лаб. 01)
-
-```bash
-docker compose up -d mssql                     # SQL Server на localhost,1433
-dotnet run --project src/VacancyCatalog.Api --launch-profile https
-```
-
-У Development ([appsettings.Development.json](src/VacancyCatalog.Api/appsettings.Development.json)) API підключається до `localhost,1433` і **сам** застосовує міграції та сідінг до бази **`VacancyCatalogEf`**. Окреме ім'я бази обрано навмисно: у цьому ж контейнері вже є `VacancyCatalogDb`, створена скриптом Лаб. 01, і Code-First її не чіпає.
-
-Рядок підключення перевизначається змінною оточення (саме так його передає Aspire):
+### 1.3. Запуск без Aspire (MongoDB з `docker-compose.yml` Лаб. 01)
 
 ```bash
-export ConnectionStrings__VacancyCatalogDb="Server=...;Database=...;User Id=...;Password=...;TrustServerCertificate=True"
+docker compose up -d mongo                                   # MongoDB 7 на localhost:27017
+dotnet run --project src/TalentProfiles.WebApi --launch-profile https
+# Swagger: https://localhost:7174/swagger    Compass: mongodb://localhost:27017 → база talent_profiles
 ```
 
-### 1.4. Ліцензійний ключ AutoMapper (необов'язково)
+У Development ([appsettings.Development.json](src/TalentProfiles.WebApi/appsettings.Development.json)) сервіс працює з базою `talent_profiles`, тобто з тією самою, яку створює скрипт Лаб. 01:
 
-AutoMapper 15+ потребує безкоштовного Community-ключа ([automapper.io](https://automapper.io)). Без ключа все працює, але в лог пишеться попередження. Ключ не комітиться:
+* **скрипт Лаб. 01 уже запускали** → сервіс бере наявні дані. Індекси з тими самими іменами вже є («all indexes already exist»), сідінг пропускається («collection already has data»);
+* **база порожня** → сервіс сам створює колекції з валідаторами, індекси й seed-документи.
+
+Окрему базу можна задати змінною оточення: `MongoDb__DatabaseName=talent_profiles_demo`.
+
+### 1.4. Ліцензійний ключ MediatR / AutoMapper (необов'язково)
+
+MediatR 13+ і AutoMapper 15+ розповсюджує Lucky Penny Software; обидва покриває один безкоштовний Community-ключ. Без ключа все працює, лише в лог пишеться попередження `You do not have a valid license key ... This is allowed for development and testing scenarios`. Ключ не комітиться:
 
 ```bash
-dotnet user-secrets init --project src/VacancyCatalog.Api
-dotnet user-secrets set "AutoMapper:LicenseKey" "<ключ>" --project src/VacancyCatalog.Api
+dotnet user-secrets init --project src/TalentProfiles.WebApi
+dotnet user-secrets set "LuckyPenny:LicenseKey" "<ключ>" --project src/TalentProfiles.WebApi
 ```
+
+### 1.5. Демонстрація і запити
+
+* `bash scripts/demo-lab04.sh` ([скрипт](scripts/demo-lab04.sh)) проходить усі сценарії заняття. Справжній вивід — у [docs/lab04/demo-output.txt](docs/lab04/demo-output.txt).
+* [TalentProfiles.WebApi.http](src/TalentProfiles.WebApi/TalentProfiles.WebApi.http) — ті самі запити для REST Client у VS Code / Visual Studio / Rider.
 
 ---
 
-## 2. Міграції EF Core
+## 2. Схема шарів
 
-`CatalogDbContext` і міграції лежать у **VacancyCatalog.Dal**, рядок підключення — у **VacancyCatalog.Api** (стартовий проєкт, там же пакет `Microsoft.EntityFrameworkCore.Design`). Тому в командах вказуються обидва проєкти. `dotnet-ef` закріплено в маніфесті [dotnet-tools.json](dotnet-tools.json), тож версія інструмента збігається з версією EF Core:
-
-```bash
-dotnet tool restore                                    # один раз: встановлює dotnet-ef 10.0.15 з маніфесту
-
-# створити міграцію (так створено InitialCreate)
-dotnet ef migrations add InitialCreate \
-    --project src/VacancyCatalog.Dal --startup-project src/VacancyCatalog.Api
-
-# застосувати до бази з appsettings.Development.json (localhost,1433 → VacancyCatalogEf)
-dotnet ef database update \
-    --project src/VacancyCatalog.Dal --startup-project src/VacancyCatalog.Api -- --environment Development
-
-# SQL-скрипт для перегляду/ручного застосування (ідемпотентний — безпечно запускати повторно)
-dotnet ef migrations script --idempotent \
-    --project src/VacancyCatalog.Dal --startup-project src/VacancyCatalog.Api \
-    -o src/VacancyCatalog.Dal/Migrations/Scripts/InitialCreate.sql
-```
-
-> У методичці середовище передається як `--environment Development`. У `dotnet-ef` 10 такого параметра немає, тому аргументи для застосунку передаються після `--`. Без нього `dotnet ef` і так використовує `Development`.
-
-| Артефакт | Файл |
-|---|---|
-| Початкова міграція | [Migrations/20261128142958_InitialCreate.cs](src/VacancyCatalog.Dal/Migrations/20261128142958_InitialCreate.cs) |
-| Знімок моделі | [Migrations/CatalogDbContextModelSnapshot.cs](src/VacancyCatalog.Dal/Migrations/CatalogDbContextModelSnapshot.cs) |
-| Згенерований SQL-скрипт | [Migrations/Scripts/InitialCreate.sql](src/VacancyCatalog.Dal/Migrations/Scripts/InitialCreate.sql) |
-
-**Production / CI.** У [appsettings.json](src/VacancyCatalog.Api/appsettings.json) `ApplyMigrations` і `Seed` вимкнено, а застосунок працює під логіном `catalog_app` з мінімальними правами (лише читання/запис даних, Лаб. 01). Схему там оновлює ідемпотентний SQL-скрипт під обліковим записом з правами DDL. Сідінг у середовищі `Production` не виконується навіть з `Seed=true`.
-
-**Контрольна точка (перевірено на SQL Server):** у базі є всі шість таблиць і `__EFMigrationsHistory`, складений ключ `PK_VacancySkills (VacancyId, SkillId)`, CHECK-обмеження зарплат (`CK_Vacancies_SalaryPositive`, `CK_Vacancies_SalaryRange`), унікальні індекси `UX_Vacancies_Slug` / `UX_Companies_Slug` (фільтровані `[IsDeleted] = 0`) і `UX_Skills_Name`. Те саме перевіряє тест `Migration_creates_schema_with_constraints_and_reference_data`.
-
----
-
-## 3. Схема рішення
+**Правило залежностей:** залежності спрямовані лише всередину. Domain не знає ні про що. Application знає лише про Domain. Infrastructure **реалізує** інтерфейси, оголошені в Domain та Application. WebApi посилається на Infrastructure лише заради `AddInfrastructure()` під час старту.
 
 ```mermaid
-flowchart LR
-    C["Клієнт<br/>Swagger / curl"] -->|HTTP + JSON| API
-    subgraph API["VacancyCatalog.Api"]
-        CT["Controllers<br/>+ явні валідатори"]
-        EH["ExceptionToProblemDetailsHandler"]
-        SL["Serilog + CorrelationId"]
-    end
-    subgraph BLL["VacancyCatalog.Bll"]
-        S["Services"]
-        SP["Specifications"]
-        V["FluentValidation"]
-        M["DTO + AutoMapper"]
-    end
-    subgraph DAL["VacancyCatalog.Dal"]
-        U["UnitOfWork"]
-        R["GenericRepository&lt;T&gt;<br/>Vacancy (eager) · Company (explicit)<br/>VacancySkill (LINQ M:N)"]
-        CTX["CatalogDbContext<br/>Fluent API · Migrations · Seeding"]
-    end
-    DOM["VacancyCatalog.Domain<br/>сутності з бізнес-правилами"]
-    DB[("SQL Server<br/>VacancyCatalogDb")]
+flowchart TB
+    WebApi["<b>TalentProfiles.WebApi</b> — Presentation<br/>контролери, DI, ProblemDetails, Swagger"]
+    Infra["<b>TalentProfiles.Infrastructure</b> — Persistence<br/>MongoDbContext, BsonClassMap, репозиторії,<br/>читальні запити, індекси, сідінг"]
+    App["<b>TalentProfiles.Application</b> — Use Cases<br/>команди й запити MediatR, валідатори,<br/>pipeline behaviors, DTO, IResumeQueries"]
+    Domain["<b>TalentProfiles.Domain</b> — Core<br/>Resume, InterviewNote, Value Objects,<br/>DomainException, IResumeRepository"]
 
-    CT -->|DTO| S
-    S -->|специфікації| U
-    U --> R --> CTX -->|LINQ to Entities → SQL| DB
-    BLL -.-> DOM
-    DAL -.-> DOM
+    WebApi -->|"ISender.Send(команда/запит)"| App
+    WebApi -.->|"лише AddInfrastructure() на старті"| Infra
+    Infra -.->|"реалізує IResumeQueries, IInterviewNoteQueries"| App
+    Infra -.->|"реалізує IResumeRepository, IInterviewNoteRepository"| Domain
+    App --> Domain
 ```
 
-Структура та сама, що в Лаб. 02: **Api → Bll → Dal**, сутності й винятки — у **Domain**. Архітектурні тести перевіряють, що збірка API не посилається на DAL та EF Core, BLL не посилається на EF Core (працює лише через репозиторії й Unit of Work), а Domain не має залежностей.
+Шлях одного запиту:
 
-| Проєкт | Призначення |
-|---|---|
-| [VacancyCatalog.Domain](src/VacancyCatalog.Domain) | сутності (приватні setter-и, правила в методах), enum-и, доменні винятки, read-model для M:N |
-| [VacancyCatalog.Dal](src/VacancyCatalog.Dal) | `CatalogDbContext`, конфігурації Fluent API, міграції, репозиторії, `UnitOfWork`, сідінг та ініціалізація БД |
-| [VacancyCatalog.Bll](src/VacancyCatalog.Bll) | сервіси, DTO, профілі AutoMapper, валідатори FluentValidation, специфікації, `PagedResult<T>` |
-| [VacancyCatalog.Api](src/VacancyCatalog.Api) | контролери, глобальний обробник винятків, Serilog, middleware кореляції, Swagger |
-| [VacancyCatalog.Tests](tests/VacancyCatalog.Tests) | unit-, API- та інтеграційні тести (SQL Server у Testcontainers) |
-| [Recruitment.AppHost](src/Recruitment.AppHost) | Aspire: SQL Server + обидві бази + обидва API |
+```text
+HTTP → ResumesController ──ISender.Send──► LoggingBehavior → UnhandledExceptionBehavior → ValidationBehavior → PerformanceBehavior
+                                                                                         │ (некоректно → 400, далі не йде)
+                                                                                         ▼
+                              Command handler ──► IResumeRepository (Domain)  ──► ResumeRepository (Infrastructure) ──► MongoDB
+                              Query handler   ──► IResumeQueries (Application) ──► ResumeQueries (проєкції, aggregation)  ──► MongoDB
+```
 
-Відповідність домену методички «Каталог»:
+| Проєкт | Посилається на | NuGet |
+|---|---|---|
+| `TalentProfiles.Domain` | — | `MongoDB.Bson` (лише тип `ObjectId`) |
+| `TalentProfiles.Application` | Domain | `MediatR`, `FluentValidation`, `FluentValidation.DependencyInjectionExtensions`, `AutoMapper` |
+| `TalentProfiles.Infrastructure` | Application, Domain | `MongoDB.Driver`, `MongoDB.Bson`, `Microsoft.Extensions.Options.ConfigurationExtensions` |
+| `TalentProfiles.WebApi` | Application, Infrastructure, ServiceDefaults | `Swashbuckle.AspNetCore`, `Serilog.AspNetCore`, `AspNetCore.HealthChecks.MongoDb` |
 
-| Методичка | Цей проєкт |
-|---|---|
-| `Product` (ціна в конструкторі, `RemoveStock`/`AddStock`) | `Vacancy` (зарплатна вилка — `ChangeSalary`, життєвий цикл — `Publish`/`Close`, навички — `AddSkill`/`RemoveSkill`) |
-| `ProductDetail` (1:1, PK = FK) | `CompanyProfile` (1:1 з `Company`, PK `CompanyId` = FK) |
-| `ProductImage` (1:N) | `Department` (1:N з `Company`); також `Company → Vacancies` |
-| `Category` | `Skill` (довідник навичок) |
-| `ProductCategory` з `AddedAt` (M:N) | `VacancySkill` з `RequiredLevel`, `IsMandatory`, `AddedAt` |
-| `Sku` — унікальний, дубль → 409 | `Slug` вакансії/компанії, `Name` навички — унікальні, дубль → 409 |
+Ці правила перевіряють тести на скомпільованих збірках ([ArchitectureTests.cs](tests/TalentProfiles.Tests/Unit/ArchitectureTests.cs)): Domain не посилається на жоден шар і з MongoDB знає лише `MongoDB.Bson`; Application — лише на Domain і не бачить `MongoDB.Driver`; контролери не залежать від репозиторіїв і MongoDB.
 
 ---
 
-## 4. Частина 1. Модель, Fluent API, зв'язки
+## 3. Частина 1. Структура рішення й пакети
 
-### 4.1. Сутності — бізнес-правила в методах
-
-Усі властивості мають `private set`. EF Core матеріалізує сутності через приватний конструктор, а колекції заповнює через поля `_skills`, `_vacancies`, `_departments`. Назовні колекції видно як `IReadOnlyCollection<T>`. Приклад: [Vacancy.cs](src/VacancyCatalog.Domain/Entities/Vacancy.cs).
-
-| Правило | Де перевіряється | Порушення |
-|---|---|---|
-| slug — лише `a-z`, `0-9`, `-` | конструктор `Vacancy`/`Company` | `DomainException` → 409 |
-| зарплата > 0, `SalaryMin ≤ SalaryMax` | `Vacancy.ChangeSalary` | `DomainException` → 409 |
-| нова вакансія — чернетка; публікація лише з ≥ 1 навичкою; не можна опублікувати відкриту чи закрити закриту | `Publish` / `Close` | `DomainException` → 409 |
-| навичка у вакансії — без дублів, ≤ 30; у відкритій вакансії лишається ≥ 1 | `AddSkill` / `RemoveSkill` | `DomainException` → 409 |
-| компанію з відкритими вакансіями не можна видалити; разом з нею м'яко видаляються відділи й вакансії | `Company.MarkDeleted` | `DomainException` → 409 |
-| рік заснування 1800–2100, кількість працівників > 0 | `CompanyProfile.Update` | `DomainException` → 409 |
-
-Ті самі обмеження продубльовано в БД як CHECK (захист від запису в обхід домену). Тест `Check_constraint_rejects_invalid_salary_written_around_the_domain` вставляє рядок «сирим» SQL і отримує помилку 547 від `CK_Vacancies_SalaryRange`.
-
-### 4.2. Fluent API
-
-Кожна сутність має власний `IEntityTypeConfiguration<T>` у [Configurations](src/VacancyCatalog.Dal/Configurations), а підключаються вони централізовано одним рядком:
-
-```csharp
-protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-    modelBuilder.ApplyConfigurationsFromAssembly(typeof(CatalogDbContext).Assembly);
+```text
+src/
+├── TalentProfiles.Domain/
+│   ├── Common/          BaseEntity (Id: ObjectId, CreatedAt, UpdatedAt, Version), ValueObject, Guard
+│   ├── Entities/        Resume, InterviewNote
+│   ├── ValueObjects/    Email, Interviewer, Skill, ContactInfo, InterviewScores, Comment
+│   ├── Enums/           CandidateSource, SkillLevel, InterviewStage, Recommendation
+│   ├── Exceptions/      DomainException, ConflictException
+│   └── Interfaces/      IResumeRepository, IInterviewNoteRepository
+├── TalentProfiles.Application/
+│   ├── Common/
+│   │   ├── Behaviors/   LoggingBehavior, UnhandledExceptionBehavior, ValidationBehavior, PerformanceBehavior
+│   │   ├── Interfaces/  IResumeQueries, IInterviewNoteQueries
+│   │   ├── Messaging/   ICommand, ICommand<T>, IQuery<T>, IContainsPersonalData
+│   │   ├── Models/      PagedResult<T>, CursorPage<T>
+│   │   ├── Mappings/    MappingProfile (AutoMapper), AdditionalDataConverter
+│   │   ├── Validation/  MustBeObjectId, MustBeValidVersion
+│   │   └── Exceptions/  NotFoundException, ExceptionLogging
+│   ├── Resumes/         Commands/{Create,Update,Delete}Resume, {Add,Remove}ResumeSkill;
+│   │                    Queries/GetResumeById, GetResumesList, GetTopSkills; DTO і вхідні моделі
+│   ├── InterviewNotes/  Commands/{Create,Update,Delete}InterviewNote, AddInterviewComment;
+│   │                    Queries/GetInterviewNoteById, GetInterviewNotesList, GetVacancyInterviewStats
+│   └── DependencyInjection.cs      AddApplication()
+├── TalentProfiles.Infrastructure/
+│   ├── Persistence/     MongoDbOptions, MongoDbContext, MongoMappings (BsonClassMap),
+│   │                    Serializers/ (Email, ContactInfo, InterviewScores), Repositories/, Queries/
+│   ├── Seeding/         IndexCreationService, CollectionSchemas, DataSeeding (IDataSeeder, сідери),
+│   │                    Data/resumes.json, Data/interviewNotes.json (Extended JSON з Лаб. 01)
+│   └── DependencyInjection.cs      AddInfrastructure()
+└── TalentProfiles.WebApi/
+    ├── Controllers/     ApiControllerBase (ISender, ETag), ResumesController, InterviewNotesController
+    ├── Contracts/       тіла запитів PUT/POST, ApiMappingProfile (запит → команда)
+    ├── ErrorHandling/   ProblemDetailsExceptionHandler (IExceptionHandler)
+    ├── Http/            ETags (If-Match), CorrelationIdMiddleware
+    ├── Program.cs
+    └── appsettings.json, appsettings.{Development,Staging,Production}.json
+tests/TalentProfiles.Tests/   Unit/, Integration/, Api/, Support/
 ```
 
-| Що налаштовано | Приклад |
-|---|---|
-| назви таблиць, ключі, `HasMaxLength`, nullable | `builder.Property(v => v.Title).IsRequired().HasMaxLength(200)` |
-| типи колонок | `decimal(18,2)` для зарплат, `char(3)` для валюти, `datetime2(3)`, `rowversion` |
-| enum як рядок + CHECK зі списком значень, згенерованим з enum | `HasConversion<string>()`, `CK_Vacancies_WorkMode: [WorkMode] IN (N'Onsite', N'Hybrid', N'Remote')` |
-| значення за замовчуванням у БД | `HasDefaultValueSql("SYSUTCDATETIME()")`, `HasDefaultValue(SkillLevel.Intermediate)` |
-| CHECK-обмеження | `CK_Vacancies_SalaryPositive`, `CK_Vacancies_SalaryRange`, `CK_Companies_Slug`, `CK_CompanyProfiles_*` |
-| індекси під конкретні запити (як у schema.sql Лаб. 01) | фільтровані унікальні `UX_*_Slug`; `IX_Vacancies_Feed` (`PublishedAt DESC`, `INCLUDE`, фільтр `IsOpen = 1 AND IsDeleted = 0`); `IX_VacancySkills_Skill_Level` |
-| оптимістична конкурентність | `RowVersion` → `IsRowVersion()`; конфлікт → 409 |
-| м'яке видалення | `IsDeleted` + глобальний фільтр `HasQueryFilter(e => !e.IsDeleted)`; `Remove()` перетворюється на `UPDATE` у `SaveChanges` |
+Проєкти створено командами з методички (`dotnet new classlib` ×3, `dotnet new webapi --use-controllers`, `dotnet add ... reference`). Версії: MediatR **15.0.0**, FluentValidation **12.2.0**, AutoMapper **17.0.0**, MongoDB.Driver/Bson **3.14.1**. Окремий пакет `MediatR.Extensions.Microsoft.DependencyInjection` не потрібен: `AddMediatR()` вбудований у MediatR з версії 12.
 
-### 4.3. Зв'язки
+Поза новими проєктами змінено лише [AppHost.cs](src/Recruitment.AppHost/AppHost.cs) (контейнер MongoDB + `talent-profiles-api`) і `Recruitment.sln`. README Лаб. 03 перенесено в [docs/lab03-vacancy-catalog.md](docs/lab03-vacancy-catalog.md).
 
-| Зв'язок | Налаштування | ON DELETE |
-|---|---|---|
-| **1:1** `Company ↔ CompanyProfile` | `HasOne(c => c.Profile).WithOne(p => p.Company).HasForeignKey<CompanyProfile>(p => p.CompanyId)` — PK профілю є FK | CASCADE |
-| **1:N** `Company → Departments` | `HasMany(c => c.Departments).WithOne(d => d.Company)` | CASCADE |
-| **1:N** `Company → Vacancies`, `Department → Vacancies` | `HasMany(...).WithOne(...)` / `HasOne(v => v.Department).WithMany()` | NO ACTION (не зносити вакансії тихо; уникнути «multiple cascade paths») |
-| **M:N** `Vacancy ↔ Skill` через `VacancySkill` | складений ключ `HasKey(vs => new { vs.VacancyId, vs.SkillId })`, два `HasOne(...).WithMany(...)` | CASCADE від вакансії, NO ACTION від навички |
-
-M:N описано **явною проміжною сутністю**: у зв'язку є власні поля `RequiredLevel`, `IsMandatory` і `AddedAt` (DEFAULT `SYSUTCDATETIME()`). Автоматичне M:N в EF Core (skip-навігації) такі поля зберегти не дозволило б.
+**Контрольна точка:** рішення збирається без попереджень; `TalentProfiles.Domain.csproj` не має жодного `ProjectReference` (тест `Domain_references_no_other_layer_and_only_the_bson_types_of_mongodb`).
 
 ---
 
-## 5. Частина 2. Repository / Unit of Work, три способи завантаження
+## 4. Частина 2. Домен: сутності й Value Objects
 
-### 5.1. Async Generic Repository
+### 4.1. Сутності
 
-[IGenericRepository&lt;T&gt;](src/VacancyCatalog.Dal/Repositories/Interfaces.cs) має той самий контракт, що в Лаб. 02: `GetByIdAsync`, `GetAllAsync`, `AddAsync`, `Update`, `Delete`, `SaveChangesAsync`. Тепер його реалізує [GenericRepository&lt;T&gt;](src/VacancyCatalog.Dal/Repositories/GenericRepository.cs) через `DbSet<T>`. Методи, що звертаються до БД, асинхронні й приймають `CancellationToken`. `Update`/`Delete` лише змінюють стан сутності в контексті, тому синхронні. Для Specification pattern додано `ListAsync(spec)`, `ListAsync<TResult>(spec)` (з проєкцією), `CountAsync(spec)` і `FirstOrDefaultAsync(spec)`.
-
-### 5.2. Три специфічні репозиторії
-
-| Репозиторій | Спосіб | Метод | SQL-запитів |
+| Сутність | Колекція | Що моделює | Інваріанти (порушення → `DomainException`) |
 |---|---|---|---|
-| [VacancyRepository](src/VacancyCatalog.Dal/Repositories/VacancyRepository.cs) | **Eager Loading** | `GetWithDetailsAsync(id)`: `Include(Company).ThenInclude(Profile)`, `Include(Department)`, `Include(Skills).ThenInclude(Skill)` | **1** (JOIN) |
-| [CompanyRepository](src/VacancyCatalog.Dal/Repositories/CompanyRepository.cs) | **Explicit Loading** | `GetWithVacanciesAsync(id, includeVacancies)`: 1-й запит — компанія (з профілем і відділами); 2-й — `Context.Entry(company).Collection(c => c.Vacancies).Query().Include(...).LoadAsync()`, **лише коли `includeVacancies=true`** | **1** або **2** |
-| [VacancySkillRepository](src/VacancyCatalog.Dal/Repositories/VacancySkillRepository.cs) | **LINQ to Entities через M:N** | `FindVacanciesBySkillAsync(skillId, minLevel, mandatoryOnly, openOnly, addedSince)`: фільтр за власними полями `VacancySkill`, проєкція полів обох боків (`vs.Vacancy.Company.Name`, `vs.Skill.Name`) у `VacancySkillMatch` | **1** |
+| [Resume](src/TalentProfiles.Domain/Entities/Resume.cs) | `resumes` | кандидат (`candidateId` з HiringDb), джерело, заголовок, контакти, масив `skills`, теги | `candidateId > 0`; є ім'я; **щонайменше одна навичка**; назви навичок унікальні без урахування регістру; ≤ 50 навичок; теги в нижньому регістрі без повторів |
+| [InterviewNote](src/TalentProfiles.Domain/Entities/InterviewNote.cs) | `interviewNotes` | раунд співбесіди: посилання на заявку/вакансію (інші БД, без FK) і на резюме (`resumeId`), денормалізована `vacancyTitle`, вкладені `interviewer`, `scores`, масив `comments` | раунд 1–10; рекомендація з переліку; **StrongHire лише з total ≥ 8**; ≤ 100 коментарів |
 
-Запити позначено `TagWith(...)`, тож у лозі SQL одразу видно, звідки запит: `-- Eager loading: vacancy card`, `-- Explicit loading #1: company`, `-- Explicit loading #2: company vacancies`.
+Обидві сутності успадковують [BaseEntity](src/TalentProfiles.Domain/Common/BaseEntity.cs): `Id` (ObjectId, генерується в застосунку, тому відомий ще до вставки), `CreatedAt`, `UpdatedAt`, `Version` для оптимістичної конкурентності.
 
-> Рівень навички зберігається рядком, тому `>= Advanced` у SQL порівнював би алфавітно. Множину допустимих рівнів репозиторій обчислює в C# і передає як `IN (...)`.
+Інкапсуляція: усі setter-и приватні. Колекції — приватні поля `_skills`, `_comments`, а назовні лише `IReadOnlyList`. Стан змінюють тільки методи `UpdateProfile`, `AddSkill`, `RemoveSkill`, `Reassess` і `AddComment`. Кожен метод **спершу перевіряє всі правила, а потім змінює стан**, тож відхилена операція не лишає агрегат напівзміненим. Таку помилку в першій версії `Reassess`/`RemoveSkill` знайшли тести; її виправлення — окремий коміт.
 
-### 5.3. Unit of Work
+**Гнучка схема MongoDB.** Модель описує ключові поля, а решта секцій резюме різна в кожного кандидата (`experience`, `portfolio`, `preferences`, `militaryService`…). Вони зберігаються в `BaseEntity.AdditionalData` (extra elements), тож `ReplaceOne` під час оновлення їх **не стирає**. API віддає їх у полі `additionalSections`.
 
-[UnitOfWork](src/VacancyCatalog.Dal/UnitOfWork.cs) об'єднує `Vacancies`, `Companies`, `VacancySkills`, `Skills` і `Departments` над **одним** `CatalogDbContext` (Scoped — один на HTTP-запит). Репозиторії лише змінюють стан контексту. Сервіс викликає `SaveChangesAsync()` **один раз** наприкінці операції, і EF Core записує все в одній транзакції: наприклад, вакансію разом з її навичками або компанію з профілем і відділами.
+### 4.2. Value Objects
 
-`SaveChangesAsync` також перекладає помилки БД на доменні винятки, щоб гонка двох запитів давала 409, а не 500:
+[ValueObject](src/TalentProfiles.Domain/Common/ValueObject.cs) порівнює об'єкти за компонентами (`GetEqualityComponents`), як `SeedWork/ValueObject` в eShop. Конкретні VO незмінні, без setter-ів, з валідацією в конструкторі:
 
-| Помилка SQL Server | Виняток | HTTP |
+| Value Object | У документі | Валідація |
 |---|---|---|
-| 2601 / 2627 — порушення UNIQUE (`UX_Vacancies_Slug` тощо) | `ConflictException("duplicate_key")` | 409 |
-| 547 — FK / CHECK | `ConflictException("constraint_violation")` | 409 |
-| `DbUpdateConcurrencyException` (ROWVERSION) | `ConflictException("concurrency_conflict")` | 409 |
+| [Interviewer](src/TalentProfiles.Domain/ValueObjects/Interviewer.cs) — аналог `Author` з методички | `interviewer: { userId, displayName, role }` | обов'язкові userId і displayName |
+| [InterviewScores](src/TalentProfiles.Domain/ValueObjects/InterviewScores.cs) | `scores: { technical: 9, communication: 8, total: 8.5 }` | 1–10 критеріїв, кожна оцінка 0–10; `total` **обчислюється** (середнє, округлене до 0.1, як у всіх документах Лаб. 01) |
+| [Skill](src/TalentProfiles.Domain/ValueObjects/Skill.cs) | елемент `skills: [{ name, years?, level? }]` | досвід 0–60 років; рівень з переліку |
+| [ContactInfo](src/TalentProfiles.Domain/ValueObjects/ContactInfo.cs) | `contact: { phone?, city?, links: { github: … } }` | телефон 7–15 цифр; посилання — абсолютні http(s) URL |
+| [Email](src/TalentProfiles.Domain/ValueObjects/Email.cs) | рядок `candidateEmail` | формат; порівняння без урахування регістру |
+| [Comment](src/TalentProfiles.Domain/ValueObjects/Comment.cs) | елемент `comments: [{ author, text, createdAt }]` | автор і текст обов'язкові |
 
-В eShop роль Unit of Work виконує сам DbContext (`OrderingContext : IUnitOfWork`). Тут UoW — окремий клас, щоб BLL взагалі не бачила `DbContext`.
+### 4.3. Доменні інтерфейси
 
-**Контрольна точка:** лог SQL — [docs/lab03/sql-log-eager-explicit.txt](docs/lab03/sql-log-eager-explicit.txt). `GET /api/vacancies/1` виконує **1** команду, `GET /api/companies/3?includeVacancies=true` — **2**. Автоматично те саме перевіряють тести `Eager_loading_uses_one_sql_query` і `Explicit_loading_uses_a_second_query_only_when_needed` (через `DbCommandInterceptor`, що рахує команди).
+[IResumeRepository](src/TalentProfiles.Domain/Interfaces/IResumeRepository.cs) й [IInterviewNoteRepository](src/TalentProfiles.Domain/Interfaces/IInterviewNoteRepository.cs) — сторона **запису**: `GetByIdAsync(ObjectId)`, перевірки існування під асинхронні валідатори (`ExistsForCandidateAsync`, `ExistsAsync(applicationId, round)`), `AddAsync`, `UpdateAsync` (з перевіркою `Version`), `DeleteAsync(id, expectedVersion)`. Пошук за критеріями, агрегації й текстовий пошук винесено на сторону **читання** ([IResumeQueries](src/TalentProfiles.Application/Common/Interfaces/IResumeQueries.cs) у Application, див. §5.2).
+
+**Контрольна точка:** `Note_with_round_out_of_range_throws_DomainException` і `Score_out_of_range_throws_DomainException` у [DomainTests.cs](tests/TalentProfiles.Tests/Unit/DomainTests.cs): створення з оцінкою 15 чи раундом 11 кидає `DomainException` без жодного звернення до БД. Domain навіть не має посилання на драйвер MongoDB.
 
 ---
 
-## 6. Частина 3. BLL, DTO, AutoMapper, Web API
+## 5. Частина 3. CQRS з MediatR
 
-* **Сервіси** ([Services](src/VacancyCatalog.Bll/Services)) працюють лише через `IUnitOfWork`. Правила самої сутності перевіряє сутність. Сервіс перевіряє правила, для яких потрібні інші дані з БД: чи існує компанія, чи належить відділ цій компанії, чи існують навички, чи вільний slug.
-* **DTO** ([Dtos](src/VacancyCatalog.Bll/Dtos)) — окремі для відповідей (`VacancyListItemDto`, `VacancyDetailsDto`, `CompanyDetailsDto`...) і для запитів (`CreateVacancyDto`, `ChangeSalaryDto`, `VacancyQuery`...).
-* **AutoMapper** ([MappingProfiles.cs](src/VacancyCatalog.Bll/Mapping/MappingProfiles.cs)) лише проєкціює сутності в DTO (flattening `Company.Name → CompanyName`). Зворотного мапінгу DTO → сутність навмисно немає: сутності змінюються тільки своїми методами. Тест `AssertConfigurationIsValid()` проходить.
-* **Контролери** асинхронні, з атрибутною маршрутизацією, `CancellationToken` і `[ProducesResponseType]` для Swagger. Вони не звертаються до `DbContext` і не містять try/catch.
+### 5.1. Команди й запити
 
-### Ендпоінти
+Маркерні інтерфейси [ICommand, ICommand\<T\>, IQuery\<T\>](src/TalentProfiles.Application/Common/Messaging/Messaging.cs) поверх `IRequest`. Кожна операція — окремий record з окремим обробником (поруч, у тій самій папці) і валідатором:
 
-| Метод і маршрут | Що робить | Коди |
+| Команда (запис) | Обробник працює через | Результат |
 |---|---|---|
-| `GET /api/vacancies` | стрічка: пагінація, фільтри, сортування | 200, 400 |
-| `GET /api/vacancies/{id}` | картка (eager loading) | 200, 404 |
-| `POST /api/vacancies` | створити чернетку (з навичками) | **201 + Location**, 400, 409 |
-| `PUT /api/vacancies/{id}` | оновити опис | 200, 400, 404 |
-| `PUT /api/vacancies/{id}/salary` | змінити зарплатну вилку | 200, 400, 404, 409 |
-| `POST /api/vacancies/{id}/publish` · `/close` | життєвий цикл | **204**, 404, 409 |
-| `POST /api/vacancies/{id}/skills` · `DELETE .../skills/{skillId}` | керування рядками M:N | 204, 400, 404, 409 |
-| `DELETE /api/vacancies/{id}` | м'яке видалення | 204, 404 |
-| `GET /api/companies` | список (друга специфікація, проєкція в SQL) | 200, 400 |
-| `GET /api/companies/{id}?includeVacancies=` | компанія (explicit loading) | 200, 404 |
-| `POST /api/companies` | компанія + профіль + відділи | 201, 400, 409 |
-| `DELETE /api/companies/{id}` | м'яке видалення (без відкритих вакансій) | 204, 404, 409 |
-| `GET /api/skills`, `GET /api/skills/{id}`, `POST /api/skills` | довідник навичок | 200, 201, 404, 409 |
-| `GET /api/skills/{id}/vacancies` | вакансії за навичкою (LINQ через M:N) | 200, 400, 404 |
+| `CreateResumeCommand` | `IResumeRepository.AddAsync` | Id (рядковий ObjectId) |
+| `UpdateResumeCommand`, `AddResumeSkillCommand`, `RemoveResumeSkillCommand` | `GetByIdAsync` → метод сутності → `UpdateAsync` | `ResumeDto` (AutoMapper) |
+| `DeleteResumeCommand` | `IInterviewNoteRepository.CountByResumeAsync` → `IResumeRepository.DeleteAsync` | — (409, якщо на резюме посилаються нотатки) |
+| `CreateInterviewNoteCommand` | `IInterviewNoteRepository.AddAsync` | Id |
+| `UpdateInterviewNoteCommand`, `AddInterviewCommentCommand` | `GetByIdAsync` → `Reassess`/`AddComment` → `UpdateAsync` | `InterviewNoteDto` |
+| `DeleteInterviewNoteCommand` | `DeleteAsync` | — |
 
-**Swagger UI** — `/swagger` у Development, з XML-коментарями з Api і Bll. Enum-и в JSON і в Swagger передаються рядками (`"Remote"`), числові значення відхиляються з 400.
+| Запит (читання) | Обробник працює через | Що робить MongoDB |
+|---|---|---|
+| `GetResumeByIdQuery`, `GetInterviewNoteByIdQuery` | `IResumeQueries` / `IInterviewNoteQueries` | `find` за `_id` |
+| `GetResumesListQuery` | `IResumeQueries.GetListAsync` | `$match` (`$text`, `$elemMatch`, source, tag, `_id < cursor`) → `$sort _id` → `$limit` → `$project` |
+| `GetInterviewNotesListQuery` | `IInterviewNoteQueries.GetListAsync` | `$match` → `$facet { items: $sort/$skip/$limit/$project, total: $count }` |
+| `GetTopSkillsQuery` | `IResumeQueries.GetTopSkillsAsync` | `$unwind skills` → `$group` → `$sort` → `$limit` |
+| `GetVacancyInterviewStatsQuery` | `IInterviewNoteQueries.GetVacancyStatsAsync` | `$group` за вакансією (аналог запиту [7] з Лаб. 01) |
 
-**Контрольна точка:** у Swagger `POST /api/vacancies` повертає 201 + Location, `GET` за Id — 200, повторний `POST` з тим самим `slug` — **409** (`errorCode: "slug_taken"`). Ті самі запити є в [VacancyCatalog.Api.http](src/VacancyCatalog.Api/VacancyCatalog.Api.http).
+Усі операції асинхронні (async API драйвера).
+
+### 5.2. Сторона читання
+
+Обробники запитів не звертаються до MongoDB напряму, бо Application не залежить від Infrastructure. Вони викликають `IResumeQueries`/`IInterviewNoteQueries`, а реалізації ([ResumeQueries](src/TalentProfiles.Infrastructure/Persistence/Queries/ResumeQueries.cs), [InterviewNoteQueries](src/TalentProfiles.Infrastructure/Persistence/Queries/InterviewNoteQueries.cs)) будують aggregation pipeline з `$project` одразу у форму DTO: з бази приходять лише потрібні поля. Наприклад, замість масиву коментарів у списку повертається тільки `commentsCount: { $size: "$comments" }`. Так само в eShop оголошено `IOrderQueries`. Фільтрація, сортування й пагінація виконуються в MongoDB, не в пам'яті.
+
+### 5.3. Реєстрація MediatR
+
+[DependencyInjection.cs](src/TalentProfiles.Application/DependencyInjection.cs): `AddMediatR` з `RegisterServicesFromAssembly` (обробники знаходяться скануванням), ліцензійним ключем із `LuckyPenny:LicenseKey` і чотирма `AddOpenBehavior` у потрібному порядку (§6). Там же `AddValidatorsFromAssembly`.
 
 ---
 
-## 7. Частина 4. Сідінг, пагінація, валідація, помилки, Serilog, специфікації
+## 6. Частина 4. Pipeline Behaviors
 
-### 7.1. Сідінг — два режими, ідемпотентний
+Порядок `AddOpenBehavior` = порядок виконання; перший — зовнішній:
 
-| Режим | Що | Де |
+| # | Behavior | Що робить |
 |---|---|---|
-| **Модельний (статичний)** | довідники з фіксованими Id: 3 компанії, 3 профілі, 8 відділів, 20 навичок. Потрапляють у міграцію як `InsertData` | `HasData(...)` у конфігураціях; дані — [ReferenceData.cs](src/VacancyCatalog.Dal/Seeding/ReferenceData.cs) |
-| **Програмний** | залежні записи: 8 вакансій і 30 рядків `VacancySkills`. Створюються **через доменні методи** (`ChangeSalary`, `AddSkill`, `Publish`, `Close`), тож seed-дані проходять ті самі правила | [CatalogDataSeeder.cs](src/VacancyCatalog.Dal/Seeding/CatalogDataSeeder.cs) |
+| 1 | [LoggingBehavior](src/TalentProfiles.Application/Common/Behaviors/LoggingBehavior.cs) | структурований лог кожного запиту (`Handling {RequestName} {@Request}`) і результату (`Handled … in N ms`). Якщо валідація відхилила запит: `rejected by validation …, handler was NOT executed: {@ValidationErrors}`. Тіла запитів з персональними даними (`IContainsPersonalData`: email, телефон) не пишуться |
+| 2 | [UnhandledExceptionBehavior](src/TalentProfiles.Application/Common/Behaviors/UnhandledExceptionBehavior.cs) | (ExceptionHandlingBehavior з методички) логує **неочікувані** винятки зі stack trace і назвою запиту; у HTTP-статус їх перетворює глобальний обробник (§9) |
+| 3 | [ValidationBehavior](src/TalentProfiles.Application/Common/Behaviors/ValidationBehavior.cs) | запускає **всі** валідатори FluentValidation (синхронні й асинхронні), збирає помилки разом і кидає `ValidationException`. **Обробник не викликається** |
+| 4 | [PerformanceBehavior](src/TalentProfiles.Application/Common/Behaviors/PerformanceBehavior.cs) | вимірює час самого обробника (тобто роботи з MongoDB); понад 500 мс — `Slow request …` (Warning) |
 
-* **Порядок FK:** спершу довідники (їх вставляє міграція), потім вакансії. Дані ті самі, що в `project2-vacancy-catalog/seed.sql` Лаб. 01; Id вакансій 1..8 збігаються з локальною копією в `HiringDb`.
-* **Ідемпотентність:** перед вставкою кожна вакансія перевіряється за природним ключем `slug`, включно з м'яко видаленими. Повторний запуск пише в лог `Seeding finished: 0 vacancies inserted, 8 already present`. Тести `Seeding_is_idempotent` і `Restarting_the_application_does_not_duplicate_seed_data` (двічі запускають застосунок над однією базою) це перевіряють.
-* **Сумісність з CI/CD:** міграції й сідінг виконує [DatabaseInitializer](src/VacancyCatalog.Dal/Seeding/DatabaseInitializer.cs) (`IHostedService`) до прийому запитів. Обидва кроки вмикаються конфігурацією `Database:ApplyMigrations` / `Database:Seed`, а в середовищі `Production` сідінг не виконується.
+Кожен виняток логується **один раз**: pipeline позначає записані винятки, і глобальний обробник їх не дублює.
 
-### 7.2. Пагінація, фільтрація, сортування — у SQL
+**Валідатори** — для всіх команд і запитів з параметрами (тест `Every_command_and_parameterized_query_has_a_validator`):
 
-**Запит:** `page` (з 1), `pageSize` (за замовчуванням 20, значення понад 100 обрізаються до 100), `sortBy` + `sortDir` (`asc`|`desc`), фільтри:
+* MongoDB-специфічні правила: `MustBeObjectId()` (`ObjectId.TryParse`) для всіх Id і курсорів; версія з If-Match ≥ 0;
+* правила по вкладених документах з точними ключами помилок: `Scores.technical`, `Contact.Links.github`, `Skills[0].Years`;
+* **асинхронні з запитом до MongoDB** (Частина 7): кандидат ще не має резюме, резюме для нотатки існує, раунд заявки ще вільний. Вони виконуються, лише коли коректні поля, від яких вони залежать.
 
-| `GET /api/vacancies` | Значення |
-|---|---|
-| `search` | підрядок у назві вакансії або назві компанії |
-| `companyId`, `seniority`, `workMode`, `employmentType`, `city`, `currency`, `isOpen` | точні збіги |
-| `minSalary` / `maxSalary` | `SalaryMax ≥ minSalary` / `SalaryMin ≤ maxSalary` |
-| `skill` | назва навички — `EXISTS` через M:N |
-| `sortBy` | `publishedAt` (за замовчуванням, `desc`), `title`, `salary`, `createdAt` — лише ці поля; інші → 400 |
+**Контрольна точка:** команда з оцінкою 15 (аналог «Rating = 10») повертає 400, а в лозі видно, що обробник не виконувався й до MongoDB не пішло жодного `insert`. Нижче — скорочений фрагмент справжнього логу; повний, разом з успішним запитом, де `insert` є, — у [docs/lab04/validation-before-handler.log.txt](docs/lab04/validation-before-handler.log.txt):
 
-**Відповідь:** метадані передаються і в тілі, і в заголовках. Тіло: `items`, `totalCount`, `page`, `pageSize`, `totalPages`, `hasNext`, `hasPrevious`. Заголовки: `X-Total-Count`, `X-Total-Pages`, `Link` (`first`/`prev`/`next`/`last`, зберігають решту параметрів запиту).
-
-```http
-GET /api/vacancies?page=2&pageSize=5
-X-Total-Count: 8
-X-Total-Pages: 2
-Link: </api/vacancies?pageSize=5&page=1>; rel="first", </api/vacancies?pageSize=5&page=1>; rel="prev", </api/vacancies?pageSize=5&page=2>; rel="last"
-
-{ "items": [ ...3 вакансії... ], "totalCount": 8, "page": 2, "pageSize": 5, "totalPages": 2, "hasNext": false, "hasPrevious": true }
+```text
+[18:14:48 INF] … LoggingBehavior      Handling CreateInterviewNoteCommand {"ApplicationId": 13436, … "Scores": {"technical": 15, …}}
+[18:14:48 DBG] … MongoDB.Command      Command started find … "resumes" …            ← асинхронний валідатор: резюме існує?
+[18:14:48 DBG] … MongoDB.Command      Command started find … "interviewNotes" …     ← асинхронний валідатор: раунд вільний?
+[18:14:49 WRN] … LoggingBehavior      CreateInterviewNoteCommand rejected by validation in 106 ms, handler was NOT executed:
+                                      [{"PropertyName": "Scores.technical", "ErrorMessage": "Score 'technical' must be between 0 and 10 (actual: 15)."}]
+[18:14:49 INF] … RequestLogging       HTTP POST /api/interview-notes responded 400 in 190.2372 ms
 ```
 
-**Реалізація:** фільтри, `ORDER BY` (з `ThenBy(Id)` для стабільного порядку між сторінками) і `Skip/Take` збираються в LINQ-вираз **до** `ToListAsync()`. База виконує два запити: `SELECT COUNT(*) ... WHERE ...` і `... ORDER BY ... OFFSET @p ROWS FETCH NEXT @p ROWS ONLY`. Тест `Paging_total_count_is_the_number_of_matching_rows_in_the_database` перевіряє, що `totalCount` дорівнює кількості рядків у БД і що в SQL є `COUNT(*)` та `OFFSET`.
+Те саме автоматично перевіряє тест `Invalid_command_is_rejected_before_the_handler_and_the_log_says_so`: репозиторій не викликано, у лозі є «handler was NOT executed» і немає «Handled».
 
-### 7.3. Валідація
+---
 
-| Рівень | Що перевіряє | Де |
-|---|---|---|
-| DataAnnotations на DTO | прості правила: `[Required]`, `[StringLength]`, `[Range]` | [Dtos](src/VacancyCatalog.Bll/Dtos); автоматично через `[ApiController]` |
-| FluentValidation | складні правила: формат slug, зарплатна вилка, допустимі значення enum, унікальність у списку, білий список полів сортування, `page ≥ 1` | [Validators.cs](src/VacancyCatalog.Bll/Validation/Validators.cs) |
-| Сервіс (з даними БД) | компанія існує, відділ належить компанії, навички існують → `ValidationException` | сервіси BLL |
-| Сутність | інваріанти → `DomainException` | Domain |
+## 7. Частина 5. Інфраструктура MongoDB
 
-Кожне правило описано лише в одному місці. Пакет `FluentValidation.AspNetCore` (автоматична валідація) застарів, тому валідатори реєструються через `AddValidatorsFromAssemblyContaining` і викликаються **явно** в контролері:
+### 7.1. MongoDbContext
+
+[MongoDbContext](src/TalentProfiles.Infrastructure/Persistence/MongoDbContext.cs) — singleton. Він отримує `MongoDbOptions` через `IOptions`, створює один `MongoClient` (потокобезпечний, сам тримає пул з'єднань) і надає `IMongoCollection<Resume>`/`<InterviewNote>`. Події драйвера йдуть у `ILoggerFactory`: категорія `MongoDB.Command` у Development пише кожну команду до БД.
+
+### 7.2. BSON-серіалізація без атрибутів у домені
+
+Увесь мапінг — у [MongoMappings.cs](src/TalentProfiles.Infrastructure/Persistence/MongoMappings.cs). Реєструється один раз у `AddInfrastructure()`, до першого звернення до БД:
+
+* **конвенції** (лише для типів `TalentProfiles.*`): camelCase, enum → рядок, null-поля не пишуться, невідомі поля VO ігноруються;
+* `BsonClassMap` для `BaseEntity` (`Id` → `_id`, extra elements у приватне поле), `Resume`, `InterviewNote`. Приватні поля `_skills`, `_comments`, `_tags` стають масивами `skills`, `comments`, `tags`. Публічні read-only «вікна» (`Skills`, `Comments`) не мапляться. Агрегат відновлюється через приватний конструктор без параметрів;
+* **Value Objects створюються через конструктор** (`MapCreator`). Необов'язкові поля мають default `null`: у Лаб. 01 є навички без `years`;
+* **власні серіалізатори** для VO, чия форма в документі не збігається з властивостями: [EmailSerializer](src/TalentProfiles.Infrastructure/Persistence/Serializers/EmailSerializer.cs) (VO ↔ рядок), [ContactInfoSerializer](src/TalentProfiles.Infrastructure/Persistence/Serializers/ContactInfoSerializer.cs) (без порожніх `links: {}`), [InterviewScoresSerializer](src/TalentProfiles.Infrastructure/Persistence/Serializers/InterviewScoresSerializer.cs) (довільні критерії + `total`).
+
+Тест `Every_lab01_document_survives_a_round_trip_through_the_domain_model` проганяє **кожен** документ Лаб. 01 через доменну модель і назад. Набір полів і значення (зокрема `experience`, `to: null`, ObjectId у `latestAssessment`) зберігаються; додається лише `version`.
+
+Поля `candidateId`/`applicationId` C# пише як Int64 (у скрипті Лаб. 01 mongosh записав Int32). JSON Schema `bsonType: "number"` приймає обидва типи, а MongoDB порівнює числа незалежно від типу, тож запити й індекси працюють однаково. Поля `BaseEntity` (`_id`, `createdAt`, `updatedAt`, `version`) у записаних сервісом документах стоять першими: драйвер серіалізує базовий клас раніше за похідний.
+
+### 7.3. Репозиторії й оптимістична конкурентність
+
+[MongoRepository\<T\>](src/TalentProfiles.Infrastructure/Persistence/Repositories/MongoRepository.cs) оновлює документ так:
 
 ```csharp
-if (!await this.TryValidateAsync(validator, input, cancellationToken))
-    return ValidationProblem(ModelState);      // ValidationProblemDetails, як і для DataAnnotations
+var expectedVersion = entity.Version;
+entity.BumpVersion();
+var result = await Collection.ReplaceOneAsync({ _id, version: expectedVersion }, entity);
+if (result.MatchedCount == 0) throw new ConflictException(..., "version_conflict");   // хтось змінив документ раніше
 ```
 
-Порожній `title` → **400** з переліком помилок по полях:
+Документи, створені скриптом Лаб. 01, поля `version` не мають. Для них очікувана версія — 0, і фільтр враховує `version: { $exists: false }` (тест `Lab01_document_without_version_field_can_be_updated_and_keeps_unknown_sections`). Видалення з If-Match так само видаляє лише очікувану версію.
 
-```json
-{ "type": "https://tools.ietf.org/html/rfc9110#section-15.5.1", "title": "One or more validation errors occurred.", "status": 400,
-  "errors": { "Title": [ "The Title field is required." ] },
-  "traceId": "00-9ea1...-01", "correlationId": "9ea1529d185feff24188e954178d43e5" }
-```
+### 7.4. Індекси
 
-### 7.4. Централізована обробка помилок (ProblemDetails)
+Створюються автоматично на старті ([IndexCreationService](src/TalentProfiles.Infrastructure/Seeding/IndexCreationService.cs)) з **тими самими іменами й параметрами, що й у скрипті Лаб. 01**. Тому на базі Лаб. 01 сервіс отримує від MongoDB «all indexes already exist», а не конфлікт:
 
-Глобальний [ExceptionToProblemDetailsHandler](src/VacancyCatalog.Api/Infrastructure/ExceptionToProblemDetailsHandler.cs) (`IExceptionHandler` + `AddProblemDetails`) формує всі відповіді з помилками як `application/problem+json` з `traceId`, `correlationId` та `instance`:
+| Колекція | Індекс | Для чого |
+|---|---|---|
+| resumes | `ux_resumes_candidateId` `{ candidateId: 1 }` **unique** | одне резюме на кандидата |
+| resumes | `ix_resumes_skill_years` `{ skills.name: 1, skills.years: -1 }` | фільтр «навичка + досвід» (multikey) |
+| resumes | `tx_resumes_fulltext` text `{ headline ×5, summary ×1 }`, `default_language: none` | повнотекстовий пошук |
+| resumes | `ix_resumes_updatedAt` `{ updatedAt: -1 }` | стрічка нещодавно оновлених |
+| interviewNotes | `ux_notes_application_round` `{ applicationId: 1, round: 1 }` **unique** | один запис на раунд заявки |
+| interviewNotes | `ix_notes_interviewer` `{ interviewer.userId: 1, createdAt: -1 }` | складений: «мої інтерв'ю, нові спочатку» |
+| interviewNotes | `ix_notes_resume_createdAt` `{ resumeId: 1, createdAt: -1 }` (**новий**) | складений: «останні нотатки по резюме» + перевірка перед видаленням резюме |
 
-| Виняток | HTTP |
-|---|---|
-| `ValidationException` (BLL) і `FluentValidation.ValidationException` | 400 (`errors` по полях) |
-| `EntityNotFoundException` | 404 |
-| `ConflictException` (+ `errorCode`) | 409 |
-| `DomainException` | 409 |
-| будь-що інше | 500 — `detail` з типом і текстом винятку лише в Development; у Production без внутрішніх подробиць |
+Справжній вивід `getIndexes()` — [docs/lab04/mongodb-indexes.txt](docs/lab04/mongodb-indexes.txt).
 
-Кожен виняток логується **один раз** — в обробнику: 4xx як Warning без stack trace, 5xx як Error з винятком. Контролери й сервіси try/catch не мають. Починаючи з .NET 10, middleware не дублює запис для винятків, які обробив `IExceptionHandler`.
-
-### 7.5. Логування — Serilog
-
-* Serilog замінює стандартні провайдери (`AddSerilog`), а конфігурація лежить у розділі `"Serilog"` [appsettings.json](src/VacancyCatalog.Api/appsettings.json). Будь-яке значення можна перевизначити змінною оточення, наприклад `Serilog__MinimumLevel__Default=Debug`.
-* **Sinks:** Console (читабельний шаблон із `CorrelationId`) і File — `logs/vacancy-catalog-<дата>.json` у структурованому форматі `CompactJsonFormatter`, щоденна ротація, 7 файлів. Через `writeToProviders: true` події також ідуть в OpenTelemetry → вкладка Structured logs в Aspire Dashboard.
-* **Рівні:** `Information` за замовчуванням, `Warning` для `Microsoft.*` і `System.*`. У Development `Microsoft.EntityFrameworkCore.Database.Command = Information` — це SQL-команди EF Core для перевірки eager/explicit. Там же увімкнено `SensitiveDataLogging`: значення параметрів видно лише в розробці.
-* **Властивості:** [CorrelationIdMiddleware](src/VacancyCatalog.Api/Infrastructure/CorrelationIdMiddleware.cs) додає до кожного запису `CorrelationId` (заголовок `X-Correlation-ID` або TraceId), `UserId` (`anonymous`, доки немає автентифікації) і `RequestPath`. `UseSerilogRequestLogging` пише один підсумковий запис на запит (`HTTP GET /api/vacancies responded 200 in 5.2 ms`) з `QueryString`. Повідомлення структуровані (`"Vacancy {VacancyId} published"`), а не склеєні рядки.
-
-### 7.6. Specification pattern (Ardalis.Specification)
-
-Складні вибірки винесено з сервісів у класи специфікацій ([Specifications](src/VacancyCatalog.Bll/Specifications)). Специфікація описує Where, Include, OrderBy/ThenBy, Skip/Take і Select та не залежить від EF Core: у BLL підключено лише `Ardalis.Specification`, а `Ardalis.Specification.EntityFrameworkCore` — тільки в DAL.
-
-* [VacancyFilterSpec](src/VacancyCatalog.Bll/Specifications/VacancyFilterSpec.cs) — стрічка вакансій. Умовні `Query.Where(expr, condition)`: фільтр додається, лише якщо параметр задано.
-* [CompanyListSpec](src/VacancyCatalog.Bll/Specifications/CompanyListSpec.cs) — **друга специфікація з іншими критеріями**, до того ж з проєкцією `Select` у `CompanyListItemDto` (кількість відкритих вакансій рахує SQL). Вона працює через той самий `WithSpecification()` у `GenericRepository` **без жодних змін у репозиторії**. Також `SkillsSpec`, `SkillsByIdsSpec`, `SkillByNameSpec`.
-
-```csharp
-// GenericRepository — єдине місце, що знає про EF:
-public async Task<IReadOnlyList<T>> ListAsync(ISpecification<T> spec, CancellationToken ct) =>
-    await Set.WithSpecification(spec).ToListAsync(ct);
-public Task<int> CountAsync(ISpecification<T> spec, CancellationToken ct) =>   // лише критерії, без ORDER BY/OFFSET
-    SpecificationEvaluator.Default.GetQuery(Set, spec, evaluateCriteriaOnly: true).CountAsync(ct);
-```
-
-Специфікації тестуються **без БД**: `spec.Evaluate(list)` застосовує ті самі критерії до колекції в пам'яті ([SpecificationTests](tests/VacancyCatalog.Tests/Unit/ValidationAndSpecificationTests.cs)).
+**Контрольна точка:** документ у Compass має структуру Лаб. 01 (camelCase, вкладені `interviewer`, `scores`, `comments`) без внутрішніх полів .NET — [docs/lab04/mongodb-documents.txt](docs/lab04/mongodb-documents.txt) (запит на `_t`/`_extraElements`/`_comments` повертає `[]`).
 
 ---
 
-## 8. Тести
+## 8. Частина 6. Web API, AutoMapper, пагінація
+
+### 8.1. Ендпоінти
+
+Контролери ([ResumesController](src/TalentProfiles.WebApi/Controllers/ResumesController.cs), [InterviewNotesController](src/TalentProfiles.WebApi/Controllers/InterviewNotesController.cs)) успадковують [ApiControllerBase](src/TalentProfiles.WebApi/Controllers/ApiControllerBase.cs) з `ISender` і лише передають команди/запити в MediatR:
+
+| Метод і шлях | Операція | Коди |
+|---|---|---|
+| `GET /api/resumes?skill=&minYears=&search=&source=&tag=&after=&limit=` | список, курсорна пагінація | 200, 400 |
+| `GET /api/resumes/{id}` | резюме (ETag = версія) | 200, 400, 404 |
+| `GET /api/resumes/stats/top-skills?limit=` | топ навичок | 200 |
+| `POST /api/resumes` | створити | 201 + Location, 400, 409 |
+| `PUT /api/resumes/{id}` + `If-Match` | оновити «шапку» | 200 + ETag, 400, 404, 409 |
+| `POST /api/resumes/{id}/skills` + `If-Match` | додати навичку | 200, 400, 404, 409 |
+| `DELETE /api/resumes/{id}/skills/{skillName}` + `If-Match` | прибрати навичку | 200, 400, 404, 409 |
+| `DELETE /api/resumes/{id}` + `If-Match` | видалити (409, якщо є нотатки) | 204, 400, 404, 409 |
+| `GET /api/interview-notes?resumeId=&applicationId=&vacancyId=&interviewerId=&recommendation=&page=&pageSize=` | список з totalCount | 200, 400 |
+| `GET /api/interview-notes/{id}` | нотатка (ETag) | 200, 400, 404 |
+| `GET /api/interview-notes/stats/by-vacancy` | статистика по вакансіях | 200 |
+| `POST /api/interview-notes` | записати раунд | 201 + Location, 400, 409 |
+| `PUT /api/interview-notes/{id}` + `If-Match` | переоцінити раунд | 200 + ETag, 400, 404, 409 |
+| `POST /api/interview-notes/{id}/comments` + `If-Match` | додати коментар | 200 + ETag, 400, 404, 409 |
+| `DELETE /api/interview-notes/{id}` + `If-Match` | видалити | 204, 400, 404, 409 |
+
+**ETag / If-Match** ([ETags.cs](src/TalentProfiles.WebApi/Http/ETags.cs)): GET і кожна зміна повертають `ETag: "N"`, де N — версія документа. Клієнт передає її в `If-Match`. Якщо документ уже змінили, відповідь — 409 `version_conflict`. Без If-Match діє захист від гонки всередині запиту (фільтр за `version` у репозиторії). Підтримуються `"3"`, `W/"3"` і `*`; некоректний заголовок дає 400.
+
+### 8.2. AutoMapper
+
+* [MappingProfile](src/TalentProfiles.Application/Common/Mappings/MappingProfile.cs) (Application): сутність → DTO. `ObjectId` → string, `Email` → рядок, `InterviewScores` → словник + `totalScore`, вкладені `Interviewer`/`Comment`/`Skill`/`ContactInfo`, `Comments.Count` → `commentsCount`, extra elements → `additionalSections` (ObjectId усередині теж стає рядком).
+* [ApiMappingProfile](src/TalentProfiles.WebApi/Contracts/ApiMappingProfile.cs) (WebApi): тіло PUT/POST → команда; `Id` з маршруту й версію з If-Match контролер додає через `with { … }`.
+* Реєстрація — у [Program.cs](src/TalentProfiles.WebApi/Program.cs) з тим самим ключем Lucky Penny; `AssertConfigurationIsValid` — тест `AutoMapper_configuration_is_valid`.
+
+### 8.3. Пагінація й фільтрація
+
+* **Курсорна** (резюме): відповідь `{ items, limit, nextCursor, hasMore }`; наступна сторінка — `?after=<nextCursor>`, тобто `_id < cursor` + сортування за `_id` (ObjectId зростає з часом). Береться `limit + 1` документ, щоб знати, чи є продовження. Вартість не залежить від номера сторінки.
+* **За номером сторінки** (нотатки): `{ items, page, pageSize, totalCount, totalPages, hasNextPage }`. Сторінку й `totalCount` рахує **один** pipeline з `$facet`.
+* Фільтри — `$match` в MongoDB. `skill` + `minYears` використовують `$elemMatch`, тобто обидві умови стосуються **одного** елемента масиву (без нього кандидат із «C# 2 роки + Docker 5 років» пройшов би фільтр «C# ≥ 5»). Повнотекстовий пошук іде через text-індекс; сортування підкріплене складеними індексами.
+
+**Контрольна точка:** `POST` повертає `201` + `Location: https://localhost:7174/api/interview-notes/6b0afdf9f54c5ba3ff47254a` і тіло `{"id":"6b0afdf9f54c5ba3ff47254a"}` — рядковий ObjectId, а не сирий BSON. `/swagger` показує всі 15 операцій.
+
+---
+
+## 9. Частина 7. Обробка помилок і валідація
+
+Глобальний [ProblemDetailsExceptionHandler](src/TalentProfiles.WebApi/ErrorHandling/ProblemDetailsExceptionHandler.cs) (`IExceptionHandler` + `AddProblemDetails`) перетворює кожен виняток на ProblemDetails (RFC 9457) з `traceId` і `correlationId`:
+
+| Виняток | HTTP | Приклад |
+|---|---|---|
+| `ValidationException` (FluentValidation) | **400**, `errors` по полях | `{"errors":{"Scores.technical":["Score 'technical' must be between 0 and 10 (actual: 15)."]}}` |
+| `DomainException` | **400** «Business rule violation.» | `StrongHire requires a total score of at least 8 (actual: 6).` |
+| `NotFoundException` | **404** | `InterviewNote '650000000000000000009999' was not found.` |
+| `ConflictException` (у т. ч. конфлікт версій) | **409** + `errorCode` | `version_conflict`, `resume_has_interview_notes` |
+| `MongoWriteException` / `MongoBulkWriteException` з **DuplicateKey** | **409** + `errorCode: duplicate_key`, `index` | `A document with the same unique key already exists (ux_notes_application_round).` |
+| інша `MongoWriteException` (напр. JSON Schema, код 121) | **400** | `MongoDB write error 121 (Uncategorized).` |
+| `MongoConnectionException`, таймаут вибору сервера | **503** + `Retry-After: 5` | `The database is temporarily unavailable.` |
+| будь-що інше | **500** | деталі лише в Development |
+
+Для DuplicateKey у відповідь іде лише **назва індексу**: значення ключа з повідомлення MongoDB (`dup key: {…}`) можуть містити дані, яким не місце в API.
+
+Обов'язковість полів перевіряє лише FluentValidation (`SuppressImplicitRequiredAttributeForNonNullableReferenceTypes`), тому всі помилки приходять разом і в одному форматі. Повідомлення валідатора англійською незалежно від мови ОС сервера.
+
+**Контрольна точка** (справжні відповіді — [docs/lab04/demo-output.txt](docs/lab04/demo-output.txt)):
+
+* повторний запис того самого раунду тієї самої заявки → **400** від асинхронного валідатора (`Round 1 of application … already has an interview note.`);
+* якщо два запити проскочать перевірку одночасно або нотатку переносять на зайнятий раунд через PUT → **409** від unique-індексу, а не 500;
+* повторне резюме того самого кандидата → **400** (`Candidate 1 already has a resume.`), за гонки — **409** від `ux_resumes_candidateId`;
+* неіснуючий Id → **404**, некоректний ObjectId → **400**.
+
+---
+
+## 10. Частина 8. Сідінг, індекси, конфігурація
+
+**Сідінг** ([DataSeeding.cs](src/TalentProfiles.Infrastructure/Seeding/DataSeeding.cs)): інтерфейс `IDataSeeder`, по реалізації на колекцію (`ResumeSeeder`, `InterviewNoteSeeder`; порядок — резюме, потім нотатки). Seed-дані — Extended JSON ([resumes.json](src/TalentProfiles.Infrastructure/Seeding/Data/resumes.json), [interviewNotes.json](src/TalentProfiles.Infrastructure/Seeding/Data/interviewNotes.json)), **експортовані `mongoexport` з бази, яку створив скрипт Лаб. 01**: ті самі документи, ObjectId і гнучка схема. Кожен документ проходить через доменну модель (BsonClassMap) і вставляється одним `InsertManyAsync`. **Ідемпотентність:** якщо колекція не порожня, сідер нічого не робить, тож повторний запуск не дублює дані (тест `Seeding_is_idempotent_and_restarting_does_not_duplicate_data`).
+
+**Колекції й індекси**: `IndexCreationService` (`IHostedService`) створює відсутні колекції з тими самими JSON Schema валідаторами, що й Лаб. 01 ([CollectionSchemas.cs](src/TalentProfiles.Infrastructure/Seeding/CollectionSchemas.cs), `validationLevel: moderate`), і всі індекси (§7.4). Hosted services стартують по черзі, тому індекси (зокрема unique) з'являються раніше за дані.
+
+**Конфігурація** — секція `MongoDb` ([MongoDbOptions](src/TalentProfiles.Infrastructure/Persistence/MongoDbOptions.cs)), окремо для кожного середовища:
+
+| Файл | ConnectionString | DatabaseName | Seed |
+|---|---|---|---|
+| [appsettings.json](src/TalentProfiles.WebApi/appsettings.json) | `mongodb://localhost:27017/?maxPoolSize=50&serverSelectionTimeoutMS=5000` | `talent_profiles` | false |
+| [appsettings.Development.json](src/TalentProfiles.WebApi/appsettings.Development.json) | те саме (MongoDB з docker-compose) | `talent_profiles` | true |
+| [appsettings.Staging.json](src/TalentProfiles.WebApi/appsettings.Staging.json) | `mongodb://mongo-staging:27017/?maxPoolSize=50&serverSelectionTimeoutMS=5000` | `talent_profiles_staging` | true |
+| [appsettings.Production.json](src/TalentProfiles.WebApi/appsettings.Production.json) | **порожній** — лише зі змінної `MongoDb__ConnectionString` / секретів | `talent_profiles` | false |
+
+Пул з'єднань і таймаути задаються параметрами рядка підключення. Під Aspire замість `MongoDb:ConnectionString` береться `ConnectionStrings:TalentProfilesDb`, а ім'я бази — з самого URL. Порожній рядок підключення зупиняє старт одразу (`ValidateOnStart`), а не на першому запиті. **Health check** MongoDB (`AspNetCore.HealthChecks.MongoDb`, ping) входить у `/health` разом із перевірками ServiceDefaults.
+
+**Контрольна точка:** `db.reviews.getIndexes()` з методички тут — `db.resumes.getIndexes()` і `db.interviewNotes.getIndexes()`. Вони показують усі створені індекси, а не лише `_id_` ([docs/lab04/mongodb-indexes.txt](docs/lab04/mongodb-indexes.txt)). Повторний запуск не дублює seed-дані.
+
+---
+
+## 11. Тести
 
 ```bash
-dotnet test tests/VacancyCatalog.Tests          # потрібен запущений Docker (інтеграційні тести)
+dotnet test tests/TalentProfiles.Tests      # потрібен запущений Docker (MongoDB 7 у Testcontainers)
 ```
 
-**60 тестів, усі проходять** (і 35 тестів Лаб. 02 у `Recruitment.Tests` — теж).
+**93 тести, усі проходять.** Тести Лаб. 02 (35) і Лаб. 03 (60) теж проходять: `dotnet test Recruitment.sln` → 188/188.
 
 | Набір | Що перевіряє |
 |---|---|
-| Unit — домен | правила сутностей: slug, зарплатна вилка, публікація без навичок, повторна публікація/закриття, дубль навички, видалення компанії з відкритими вакансіями, профіль 1:1 |
-| Unit — валідація й специфікації | FluentValidation (slug, вилка, enum, дублікати, сортування); `VacancyFilterSpec` у пам'яті: порядок, фільтри, пагінація |
-| Unit — сервіси (Moq) | дубль slug → `ConflictException` без `SaveChanges`; неіснуюча компанія/навичка → 400; 404; `SaveChanges` рівно один раз; `totalCount` з БД |
-| Unit — модель і архітектура | **міграції відповідають моделі** (`HasPendingModelChanges() == false`); складений ключ, CHECK, фільтровані індекси, NO ACTION; AutoMapper; API не залежить від DAL/EF, BLL — від EF, Domain — ні від чого |
-| API (`WebApplicationFactory`, моки сервісів) | 201 + Location; 400 по полях (DataAnnotations і FluentValidation); числовий enum → 400; 404/409 ProblemDetails з `errorCode`; 204; заголовки пагінації; 500 без деталей у Production; `swagger.json` |
-| Інтеграційні (SQL Server у Testcontainers, схема — **міграціями**) | схема й HasData; ідемпотентний сідінг; **eager = 1 запит, explicit = 1/2 запити**; M:N за власними полями; `totalCount` = рядки в БД, `COUNT(*)` + `OFFSET` у SQL; фільтр за навичкою + сортування за зарплатою; UNIQUE → `ConflictException`; CHECK → 547; м'яке видалення звільняє slug; наскрізно через HTTP: 201 → 409 → пагінація → publish 204/409 → 404; перезапуск застосунку не дублює seed |
+| Unit — домен | інваріанти без БД: раунд/оцінка поза діапазоном, StrongHire < 8, дублі навичок, остання навичка, **відхилена операція не змінює стан**, рівність Value Objects за значенням |
+| Unit — валідація | ключі помилок `Scores.technical`, `Contact.Links.github`; усі помилки разом; асинхронні правила (моки репозиторіїв), які не ходять у БД для явно некоректних полів; ObjectId; відсутні колекції → 400, а не 500 |
+| Unit — pipeline | справжній `AddApplication()` з моками: невалідна команда не доходить до обробника, і це видно в лозі; порядок behaviors; персональні дані не логуються; 409 до збереження при застарілому If-Match; неочікуваний виняток логується з назвою запиту |
+| Unit — мапінг | AutoMapper валідний; BSON-форма документів (camelCase, без `_t`, null-полів і порожніх масивів); **кожен документ Лаб. 01 без втрат проходить через доменну модель** |
+| Unit — архітектура | Domain → нічого (з MongoDB лише Bson); Application → лише Domain, без MongoDB.Driver і ASP.NET; контролери без репозиторіїв і MongoDB; 15 запитів, кожен — ICommand/IQuery з одним обробником і валідатором |
+| Інтеграційні (MongoDB у Docker) | індекси й JSON Schema валідатори; ідемпотентний сідінг; **конфлікт двох одночасних оновлень**; документ Лаб. 01 без `version` оновлюється й не губить невідомі секції; unique-індекси → DuplicateKey; JSON Schema Лаб. 01 відхиляє документ (121); курсор без дублів і пропусків; `$elemMatch`; text-індекс; `$facet`; агрегації збігаються з запитами Лаб. 01; **сервіс стартує на базі, створеній справжнім скриптом Лаб. 01** |
+| API (`WebApplicationFactory`) | 201 + Location з ObjectId; 400 з помилками по полях; 400/409 на дублікати; ETag → If-Match → 409; 400 правило домену; 404 vs 400; 204; пагінація; enum рядками; Swagger + `/health`; **MongoDB недоступна → 503 + Retry-After** |
 
 ---
 
-## 9. Що здається
+## 12. Що здається
 
 | Вимога | Де |
 |---|---|
-| Посилання на репозиторій, README з інструкцією запуску й міграцій | https://github.com/NatalieShostak6/Recruitment2, гілка `lab-03`; розділи [1](#1-швидкий-старт) і [2](#2-міграції-ef-core) |
-| Папка Migrations з початковою міграцією й SQL-скрипт | [src/VacancyCatalog.Dal/Migrations](src/VacancyCatalog.Dal/Migrations), [InitialCreate.sql](src/VacancyCatalog.Dal/Migrations/Scripts/InitialCreate.sql) |
-| Swagger з ендпоінтами | `/swagger` після запуску (§1.2); перелік ендпоінтів — §6 |
-| Відповідь з пагінацією | приклад у §7.2 (`GET /api/vacancies?page=2&pageSize=5`: тіло й заголовки) |
-| Відповідь 400 з помилками валідації | приклад у §7.3 (`POST /api/vacancies` з порожнім `title`) |
-| Фрагмент логу з SQL для eager і explicit loading | [docs/lab03/sql-log-eager-explicit.txt](docs/lab03/sql-log-eager-explicit.txt) — справжній вивід консолі Serilog: 1 запит для eager, 2 — для explicit |
-| Демонстрація на занятті | `bash scripts/demo-lab03.sh` ([скрипт](scripts/demo-lab03.sh)): фільтрація й сортування, пагінація, 400, 404, повторне створення з тим самим slug → 409, бізнес-правила → 409 |
+| Git-репозиторій з чотирма проєктами; README зі схемою шарів та інструкцією запуску | https://github.com/NatalieShostak6/Recruitment2, гілка `lab-04`; §1, §2 |
+| Swagger | [docs/lab04/swagger.json](docs/lab04/swagger.json) — документ OpenAPI, який віддає `/swagger/v1/swagger.json`: 15 операцій у групах `Resumes` / `InterviewNotes` (перелік — §8.1); інтерактивно — `https://localhost:7174/swagger` після запуску |
+| Документ у MongoDB | [docs/lab04/mongodb-documents.txt](docs/lab04/mongodb-documents.txt) — справжній вивід `mongosh`: документи `interviewNotes` і `resumes` у структурі Лаб. 01, без внутрішніх полів .NET |
+| Результат `getIndexes()` | [docs/lab04/mongodb-indexes.txt](docs/lab04/mongodb-indexes.txt) — справжній вивід `db.resumes.getIndexes()` і `db.interviewNotes.getIndexes()` для бази, яку сервіс створив сам |
+| Демонстрація: помилка валідації до обробника (за логами) | `bash scripts/demo-lab04.sh` і консоль API; приклад логу — [docs/lab04/validation-before-handler.log.txt](docs/lab04/validation-before-handler.log.txt) |
+| Демонстрація: конфлікт версій або дублікат (409) | той самий скрипт: PUT з застарілим If-Match → 409 `version_conflict`; перенесення нотатки на зайнятий раунд → 409 `duplicate_key` ([вивід](docs/lab04/demo-output.txt)) |
 
 ---
 
-## 10. Робота з Git
+## 13. Робота з Git
 
-* `main` — стабільна гілка; Лаб. 02 уже злита в неї (PR #1).
-* `lab-03` відгалужена від кінця `lab-02`, бо Лаб. 03 продовжує те саме рішення (спільні AppHost і ServiceDefaults). Feature-гілки вливаються в `lab-03` через `merge --no-ff`, тож в історії видно кожну частину роботи:
-  `feature/ef-model` (Ч. 1) → `feature/ef-repositories` (Ч. 2) → `feature/catalog-api` (Ч. 3–4) → `feature/catalog-tests` → `feature/lab03-docs`.
-* Система перевірки бере коміти від точки відгалуження від `main` до кінця `lab-03`. Оскільки `lab-02` уже в `main`, діапазон `main..lab-03` містить лише коміти Лаб. 03. Pull Request `lab-03 → main` відкривається після здачі.
+* `main` — стабільна гілка; Лаб. 02 і Лаб. 03 уже злиті в неї (PR #1 і #2).
+* `lab-04` відгалужена від **актуального `main`** (після злиття Лаб. 03), тож діапазон `main..lab-04` містить лише коміти Лаб. 04. Система перевірки бере саме його. Pull Request `lab-04 → main` відкривається **після** здачі.
+* Кожна частина роботи — окрема feature-гілка, злита в `lab-04` через `merge --no-ff`, тож в історії видно етапи:
+  `feature/clean-arch-setup` (Ч. 1) → `feature/talent-domain` (Ч. 2) → `feature/cqrs-application` (Ч. 3–4) → `feature/mongo-infrastructure` (Ч. 5, 8) → `feature/talent-webapi` (Ч. 6–7, Aspire) → `feature/talent-tests` (тести + виправлення знайдених ними помилок) → `feature/lab04-docs`.
 
 ---
 
-## 11. Відповідність критеріям приймання
+## 14. Відповідність критеріям приймання
 
 | Критерій | Де / як перевірити |
 |---|---|
-| Сутності з ключами, зв'язками й обмеженнями (Code First + Fluent API); конфігурації централізовано в `OnModelCreating`; M:N з проміжною сутністю | §4; [Configurations](src/VacancyCatalog.Dal/Configurations), `ApplyConfigurationsFromAssembly`; `VacancySkill`; тест `Model_has_composite_key_check_constraints_and_unique_indexes` |
-| Міграції, ідемпотентний сідінг, коректне застосування змін у БД | §2, §7.1; тести `Migrations_are_up_to_date_with_the_model`, `Seeding_is_idempotent`, `Restarting_the_application_does_not_duplicate_seed_data` |
-| Async Generic Repository, 3 специфічні репозиторії (eager, explicit, LINQ M:N), Unit of Work | §5; тести `Eager_loading_uses_one_sql_query`, `Explicit_loading_uses_a_second_query_only_when_needed`, `Many_to_many_query_filters_by_link_fields` |
-| Сервіси BLL, DTO, AutoMapper; контролери не звертаються до DbContext | §6; тести `Api_does_not_depend_on_Dal_or_EF_Core`, `Bll_works_through_repositories_not_EF_Core`, `AutoMapper_configuration_is_valid` |
-| Асинхронні контролери, коректні коди (200/201/204/400/404/409), Swagger | §6, таблиця ендпоінтів; `/swagger`; API-тести |
-| Пагінація, фільтрація, сортування — у SQL | §7.2; тести `Paging_total_count_is_the_number_of_matching_rows_in_the_database`, `Filtering_by_skill_and_sorting_by_salary_run_in_sql` |
-| DataAnnotations + FluentValidation → ValidationProblemDetails | §7.3; тести `Empty_title_returns_400_with_field_errors_before_reaching_the_service`, `FluentValidation_errors_are_returned_as_validation_problem_details` |
-| Централізована обробка помилок (ProblemDetails) | §7.4 |
-| Serilog зі структурованими властивостями | §7.5; [docs/lab03/sql-log-eager-explicit.txt](docs/lab03/sql-log-eager-explicit.txt) |
-| Specification pattern; друга специфікація працює без змін у репозиторії | §7.6; `CompanyListSpec` через той самий `WithSpecification()` |
+| Clean Architecture з 4 шарами й коректними залежностями; Domain не посилається на жоден шар | §2, §3; [ArchitectureTests.cs](tests/TalentProfiles.Tests/Unit/ArchitectureTests.cs) |
+| Доменні сутності з Value Objects і правильною інкапсуляцією для MongoDB | §4; [DomainTests.cs](tests/TalentProfiles.Tests/Unit/DomainTests.cs) |
+| CQRS через MediatR: окремі обробники; жоден контролер чи обробник не звертається до IMongoCollection | §5; тести `Every_request_is_a_command_or_a_query_with_exactly_one_handler`, `Controllers_talk_only_to_MediatR_never_to_MongoDB_or_repositories`, `Application_depends_only_on_Domain` |
+| Pipeline Behaviors для валідації та cross-cutting concerns | §6; [PipelineTests.cs](tests/TalentProfiles.Tests/Unit/PipelineTests.cs) |
+| Правильна BSON-серіалізація (BsonClassMap) та індексація | §7; [MappingTests.cs](tests/TalentProfiles.Tests/Unit/MappingTests.cs), `Startup_creates_lab01_indexes_and_json_schema_validators` |
+| API-контролери з AutoMapper і правильними HTTP-кодами | §8; [ApiTests.cs](tests/TalentProfiles.Tests/Api/ApiTests.cs) |
+| Централізована обробка помилок з підтримкою MongoDB-винятків | §9; тести `Moving_a_note_to_a_taken_round_returns_409_from_the_unique_index`, `Database_outage_returns_503_problem_details` |
+| FluentValidation у pipeline MediatR, включно з MongoDB-специфічними правилами | §6; [ValidationTests.cs](tests/TalentProfiles.Tests/Unit/ValidationTests.cs) (ObjectId, асинхронні правила) |
+| Swagger-документація | `/swagger`; XML-коментарі контролерів і команд; тест `Swagger_describes_all_endpoints_and_health_includes_mongodb` |
+| Сідінг і автоматичне створення індексів | §10; [MongoIntegrationTests.cs](tests/TalentProfiles.Tests/Integration/MongoIntegrationTests.cs), [Lab01CompatibilityTests.cs](tests/TalentProfiles.Tests/Integration/Lab01CompatibilityTests.cs) |
 
-**Самоперевірка з методички:** eager — 1 запит, explicit — 2 ✔; POST з порожнім `title` → 400 з помилками по полях, а не 500 ✔; повторний slug → 409, неіснуючий Id → 404 у ProblemDetails ✔; `page=2&pageSize=5` → `totalCount` = усі записи в БД ✔; повторний запуск не дублює seed ✔; друга специфікація працює через той самий `WithSpecification()` ✔.
+**Самоперевірка з методички:**
+
+* `TalentProfiles.Domain` не має посилань на інші проєкти ✔
+* жоден контролер чи обробник не звертається до IMongoCollection ✔
+* команда з оцінкою поза діапазоном повертає 400 ще до обробника, і в лозі LoggingBehavior обробник не з'являється ✔
+* `db.interviewNotes.find()` показує документи без внутрішніх полів .NET; `getIndexes()` показує створені індекси ✔
+* повторний запис того самого раунду / повторне резюме того самого кандидата відхиляються; повторний запуск не дублює seed-дані ✔
 
 ---
 
-## 12. Відповіді на контрольні питання
+## 15. Відповіді на контрольні питання
 
-**Чим Code-First відрізняється від Database-First? Яку роль відіграють міграції?** У Database-First база проєктується першою (як скрипти в Лаб. 01), а класи генеруються з неї. У Code-First джерело правди — C#-модель і Fluent API, а схема генерується з них. Міграції — це версійовані кроки зміни схеми, що лежать у Git поруч із кодом. Кожна міграція порівнює модель зі знімком (`ModelSnapshot`) і містить `Up`/`Down`. Таблиця `__EFMigrationsHistory` показує, що вже застосовано. Тому базу можна відтворити або оновити в будь-якому середовищі однією командою чи ідемпотентним SQL-скриптом.
+**Сформулюйте правило залежностей Clean Architecture. Чим вона відрізняється від тришарової архітектури Лаб. 02–03?** Залежності в коді спрямовані лише всередину: зовнішній шар може знати про внутрішній, але не навпаки. У тришаровій архітектурі BLL залежить від DAL (Лаб. 03: `VacancyCatalog.Bll → VacancyCatalog.Dal → EF Core`), тож бізнес-логіка тягне за собою технологію зберігання. У Clean Architecture залежність інвертована. Інтерфейс репозиторію оголошено в Domain, а Infrastructure його реалізує й посилається на Domain. У центрі домен, що не знає ні про БД, ні про HTTP.
 
-**Навіщо окремі класи `IEntityTypeConfiguration<T>`?** `OnModelCreating` з шістьма сутностями, індексами, CHECK і HasData швидко розрісся б на сотні рядків. Окремий клас на сутність легко знайти, рев'ювити й змінювати. Сутність лишається чистою від атрибутів сховища. `ApplyConfigurationsFromAssembly` підключає всі конфігурації однаково, без ризику забути одну.
+**Чому Domain не повинен мати зовнішніх залежностей, навіть від MongoDB.Driver?** Бізнес-правила (раунд 1–10, StrongHire ≥ 8, одна навичка мінімум) не мають змінюватися через зміну БД, драйвера чи фреймворку. Чистий домен тестується без бази (тести домену працюють за мілісекунди) і не може випадково виконати запит. Його можна перенести на інше сховище без переписування правил. Єдиний компроміс — тип `ObjectId` з `MongoDB.Bson`, і це лише тип ідентифікатора без доступу до даних.
 
-**Чому для M:N іноді потрібна явна проміжна сутність?** Автоматичне M:N (skip-навігації) створює таблицю лише з двома FK. Коли зв'язок має власні дані (`RequiredLevel`, `IsMandatory`, `AddedAt` у `VacancySkill`), потрібна сутність, у якої ці поля можна читати, фільтрувати й оновлювати. Саме так працює запит «де Docker потрібен на рівні Advanced+».
+**Чому обробник запиту звертається до IReviewQueries (тут IResumeQueries), а не до IMongoCollection?** Інакше Application залежав би від Infrastructure, і правило залежностей порушилося б. Через інтерфейс обробник лишається тестованим (тут — з моками), а Infrastructure вільна оптимізувати читання: проєкції, `$facet`, `$elemMatch`, text-індекс. Сторона читання не мусить завантажувати агрегат і може повертати DTO одразу з бази. Так само в eShop влаштовано `IOrderQueries`.
 
-**Чим Eager Loading відрізняється від Explicit Loading?** Eager (`Include`) завантажує пов'язані дані тим самим запитом через JOIN, одразу й завжди: 1 запит. Він доречний, коли дані точно потрібні (картка вакансії). Explicit (`Entry(...).Collection(...).LoadAsync()`) — окремий запит пізніше і лише за потреби: 1 або 2 запити. Він доречний, коли пов'язані дані потрібні не завжди або їх багато (вакансії компанії за `includeVacancies=true`).
+**Чим Command відрізняється від Query? Чому різні обробники?** Команда змінює стан, проходить через доменну модель (інваріанти) і репозиторій, з контролем версій. Запит лише читає й повертає DTO в потрібній клієнтові формі, без доменних правил. Окремі обробники означають окремі моделі: запис оптимізований під цілісність, читання — під швидкість і форму відповіді. Кожен обробник малий, з однією відповідальністю, і їх можна масштабувати й кешувати незалежно.
 
-**Чому `SaveChangesAsync()` викликається один раз у Unit of Work?** Тоді всі зміни бізнес-операції (вакансія + її навички, компанія + профіль + відділи) записуються в одній транзакції: або всі, або жодної. Якби кожен репозиторій зберігав сам, помилка на другому кроці лишила б у БД половину операції, а зайві круги до сервера додали б затримки.
+**Що таке Value Object? Чому він незмінний і порівнюється за значенням?** Це об'єкт без власної ідентичності, визначений лише своїми значеннями: `Interviewer`, `InterviewScores`, `Email`. Два `Interviewer` з тими самими userId/displayName/role — одне й те саме. Незмінність означає, що інваріанти перевіряються один раз у конструкторі й більше не можуть порушитися. Об'єкт безпечно передавати й використовувати спільно, бо ніхто не змінить його «за спиною». Для зміни створюється новий об'єкт.
 
-**Чому бізнес-правила краще реалізовувати методами сутності?** Відкритий setter дозволяє будь-якому коду записати `SalaryMin = -5` або `IsOpen = true` для вакансії без навичок. Метод (`ChangeSalary`, `Publish`) — єдиний шлях змінити стан, і він завжди перевіряє інваріант. Правило записано в одному місці й діє однаково для API, сідера й тестів.
+**Чому BSON-мапінг налаштовується в Infrastructure через BsonClassMap, а не атрибутами?** Атрибути (`[BsonElement]`, `[BsonId]`) прив'язали б доменні класи до MongoDB.Bson і до деталей зберігання, і Domain почав би знати, як він лежить у базі. `BsonClassMap` описує те саме зовні: імена полів, приватні колекції, створення VO через конструктор, extra elements. Домен лишається чистим, а зміна формату зберігання не зачіпає бізнес-код.
 
-**Чому пагінацію й фільтрацію треба виконувати до `ToListAsync()`?** До `ToListAsync()` це `IQueryable`: EF перетворює `Where/OrderBy/Skip/Take` на SQL, і база повертає лише потрібну сторінку. Після `ToListAsync()` уся таблиця вже завантажена в пам'ять, а далі LINQ to Objects. На великих таблицях це пам'ять, мережа й час, а ще неможливо використати індекси.
+**Що таке Pipeline Behavior і чим він схожий на middleware? Чи важливий порядок?** Це обгортка навколо виклику обробника, через яку проходить кожна команда й кожен запит. Як і middleware в ASP.NET Core, кожен behavior отримує `next` і вирішує, що робити до і після. Відрізняється рівень: MediatR замість HTTP. Порядок важливий: Logging стоїть зовні, тому бачить і відмову валідації. Validation стоїть перед Performance, тож некоректний запит не доходить до обробника й не потрапляє в метрики БД. Performance найближчий до обробника, тому міряє саме роботу з MongoDB.
 
-**Яка різниця між DataAnnotations і FluentValidation? Чому обидва?** DataAnnotations — атрибути на DTO для простих декларативних правил: обов'язковість, довжина, діапазон. Їх автоматично перевіряє `[ApiController]`, і вони видні в Swagger. FluentValidation — окремі класи для складних і залежних правил (формат slug, `Min ≤ Max`, валідний enum, унікальність у списку), які легко тестувати. Кожне правило описано лише в одному з двох місць.
+**Як версія документа й ETag/If-Match захищають від втрати одночасних змін?** GET повертає версію в ETag. Клієнт надсилає її в If-Match разом зі зміною, і сервер застосовує зміну лише до документа з цією версією: `ReplaceOne({ _id, version: N }, … version: N+1)`. Якщо інший клієнт устиг змінити документ, версія вже N+1, фільтр нічого не знаходить, і повертається 409 замість мовчазного перезапису чужої зміни (lost update). Клієнт перечитує документ і вирішує, що робити.
 
-**Чому FluentValidation рекомендує ручну валідацію?** Автоматична інтеграція з конвеєром MVC (`FluentValidation.AspNetCore`) застаріла: вона прихована, синхронна, погано підтримує асинхронні правила й не працює з Minimal API. Явний виклик `validator.ValidateAsync(...)` видно в коді, він асинхронний, і ним можна керувати: коли валідувати і як сформувати відповідь.
+**Чим курсорна пагінація відрізняється від skip/limit і коли вона ефективніша?** `skip(N)` змушує базу пройти й відкинути N документів, тож сторінка 1000 повільніша за першу. Якщо між запитами додали документ, елементи зсуваються, і з'являються дублі або пропуски. Курсор (`_id < останній отриманий`) іде по індексу одразу до потрібного місця, тож вартість однакова для будь-якої сторінки і зсувів немає. Курсорна пагінація краща для великих наборів і нескінченних стрічок. Skip/limit зручніший, коли потрібні номери сторінок і `totalCount` (тут — список нотаток).
 
-**Що таке ідемпотентний сідінг і що станеться, якщо запустити його двічі?** Ідемпотентний сідінг дає той самий результат при будь-якій кількості запусків. Тут кожна вакансія перевіряється за `slug` перед вставкою, а довідники вставляє міграція рівно один раз. Повторний запуск у CI/CD нічого не змінить (`0 vacancies inserted`). Неідемпотентний сідінг створив би дублікати або впав би на UNIQUE-індексі й зупинив розгортання.
-
-**Які переваги дає Specification pattern?** Критерії вибірки стають іменованим класом, який можна перевикористати (той самий об'єкт для сторінки й для `COUNT`) і протестувати без БД (`Evaluate` у пам'яті). Сервіс лишається коротким, а репозиторій не росте новим методом під кожен фільтр: нова специфікація працює через той самий `WithSpecification()`.
+**Навіщо ProductName (тут vacancyTitle, candidateFullName) денормалізовано, якщо є посилання на Каталог?** MongoDB не має JOIN між базами, а Каталог — окремий мікросервіс з окремою базою. Копія назви дозволяє показати список нотаток і порахувати статистику по вакансіях одним запитом до власної бази, без мережевого виклику й без залежності від доступності Каталогу. Ціна — копія може застаріти. Для назви вакансії в історичній нотатці це навіть правильно: нотатка фіксує, як вакансія називалася на момент співбесіди.

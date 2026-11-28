@@ -1,0 +1,480 @@
+[{
+	"_id": {
+		"$oid": "650000000000000000001001"
+	},
+	"candidateId": 1,
+	"candidateFullName": "Олена Кравець",
+	"candidateEmail": "olena.kravets@example.com",
+	"source": "LinkedIn",
+	"headline": "Senior .NET Developer",
+	"summary": "Сім років на бекенді: мікросервіси, ASP.NET Core, SQL Server, черги повідомлень.",
+	"contact": {
+		"phone": "+380671112233",
+		"city": "Львів",
+		"links": {
+			"linkedin": "https://linkedin.com/in/olena-kravets",
+			"github": "https://github.com/okravets"
+		}
+	},
+	"skills": [
+		{
+			"name": "C#",
+			"years": 7,
+			"level": "Expert"
+		},
+		{
+			"name": "ASP.NET Core",
+			"years": 6,
+			"level": "Expert"
+		},
+		{
+			"name": "SQL Server",
+			"years": 7,
+			"level": "Advanced"
+		},
+		{
+			"name": "Dapper",
+			"years": 3,
+			"level": "Advanced"
+		},
+		{
+			"name": "Docker",
+			"years": 4,
+			"level": "Intermediate"
+		}
+	],
+	"experience": [
+		{
+			"company": "Intellias",
+			"position": "Senior .NET Engineer",
+			"from": {
+				"$date": "2021-03-01T00:00:00Z"
+			},
+			"to": null,
+			"current": true,
+			"highlights": [
+				"Розпил моноліту на 6 мікросервісів",
+				"Зниження p95 latency з 1.2с до 300мс"
+			]
+		},
+		{
+			"company": "SoftServe",
+			"position": ".NET Developer",
+			"from": {
+				"$date": "2018-06-01T00:00:00Z"
+			},
+			"to": {
+				"$date": "2021-02-28T00:00:00Z"
+			},
+			"current": false,
+			"highlights": [
+				"Платіжний шлюз для ритейлу"
+			]
+		}
+	],
+	"education": [
+		{
+			"institution": "НУ \"Львівська політехніка\"",
+			"degree": "Магістр",
+			"field": "Комп'ютерні науки",
+			"year": 2018
+		}
+	],
+	"certifications": [
+		{
+			"name": "AZ-204 Azure Developer Associate",
+			"issuer": "Microsoft",
+			"year": 2023
+		}
+	],
+	"publications": [
+		{
+			"title": "Шаблон Outbox у .NET: практичний розбір",
+			"url": "https://dou.ua/forums/topic/outbox",
+			"year": 2024
+		}
+	],
+	"languages": [
+		{
+			"code": "uk",
+			"level": "Native"
+		},
+		{
+			"code": "en",
+			"level": "C1"
+		},
+		{
+			"code": "pl",
+			"level": "B1"
+		}
+	],
+	"latestAssessment": {
+		"assessmentId": {
+			"$oid": "650000000000000000003001"
+		},
+		"type": "coding",
+		"score": 92,
+		"takenAt": {
+			"$date": "2026-09-16T10:00:00Z"
+		}
+	},
+	"tags": [
+		"dotnet",
+		"backend",
+		"senior"
+	],
+	"createdAt": {
+		"$date": "2026-09-10T08:00:00Z"
+	},
+	"updatedAt": {
+		"$date": "2026-09-18T12:30:00Z"
+	}
+},
+{
+	"_id": {
+		"$oid": "650000000000000000001002"
+	},
+	"candidateId": 2,
+	"candidateFullName": "Андрій Бондар",
+	"candidateEmail": "andrii.bondar@example.com",
+	"source": "Referral",
+	"headline": "Backend .NET / Azure Engineer",
+	"summary": "Бекенд і хмара. Самоук, прийшов із системного адміністрування.",
+	"contact": {
+		"phone": "+380502223344",
+		"city": "Київ",
+		"links": {
+			"github": "https://github.com/abondar"
+		}
+	},
+	"skills": [
+		{
+			"name": "C#",
+			"years": 5,
+			"level": "Advanced"
+		},
+		{
+			"name": "ASP.NET Core",
+			"years": 4,
+			"level": "Advanced"
+		},
+		{
+			"name": "Docker",
+			"years": 5,
+			"level": "Advanced"
+		},
+		{
+			"name": "Kubernetes",
+			"years": 2,
+			"level": "Intermediate"
+		}
+	],
+	"experience": [
+		{
+			"company": "Ciklum",
+			"position": ".NET Developer",
+			"from": {
+				"$date": "2020-09-01T00:00:00Z"
+			},
+			"to": null,
+			"current": true
+		}
+	],
+	"openSource": [
+		{
+			"repo": "abondar/healthchecks-ui-ext",
+			"stars": 128,
+			"role": "maintainer"
+		}
+	],
+	"militaryService": {
+		"status": "Deferred",
+		"until": {
+			"$date": "2027-01-01T00:00:00Z"
+		}
+	},
+	"languages": [
+		{
+			"code": "uk",
+			"level": "Native"
+		},
+		{
+			"code": "en",
+			"level": "B2"
+		}
+	],
+	"tags": [
+		"dotnet",
+		"azure"
+	],
+	"createdAt": {
+		"$date": "2026-09-11T09:20:00Z"
+	},
+	"updatedAt": {
+		"$date": "2026-09-11T09:20:00Z"
+	}
+},
+{
+	"_id": {
+		"$oid": "650000000000000000001003"
+	},
+	"candidateId": 3,
+	"candidateFullName": "Марина Шевчук",
+	"candidateEmail": "maryna.shevchuk@example.com",
+	"source": "JobBoard",
+	"headline": "QA Engineer (manual + Playwright)",
+	"summary": "Два роки ручного тестування, перехід в автоматизацію.",
+	"contact": {
+		"phone": "+380933334455",
+		"city": "Львів"
+	},
+	"skills": [
+		{
+			"name": "Playwright",
+			"years": 1,
+			"level": "Basic"
+		},
+		{
+			"name": "SQL Server",
+			"years": 2,
+			"level": "Basic"
+		},
+		{
+			"name": "English B2+",
+			"level": "Intermediate"
+		}
+	],
+	"experience": [
+		{
+			"company": "GlobalLogic",
+			"position": "QA Engineer",
+			"from": {
+				"$date": "2024-02-01T00:00:00Z"
+			},
+			"to": null,
+			"current": true
+		}
+	],
+	"courses": [
+		{
+			"title": "QA Automation з Playwright",
+			"provider": "Hillel",
+			"completedAt": {
+				"$date": "2026-05-20T00:00:00Z"
+			}
+		}
+	],
+	"willingToTravel": false,
+	"latestAssessment": {
+		"assessmentId": {
+			"$oid": "650000000000000000003002"
+		},
+		"type": "questionnaire",
+		"score": 74,
+		"takenAt": {
+			"$date": "2026-09-20T09:00:00Z"
+		}
+	},
+	"tags": [
+		"qa",
+		"junior-plus"
+	],
+	"createdAt": {
+		"$date": "2026-09-15T11:00:00Z"
+	},
+	"updatedAt": {
+		"$date": "2026-09-21T08:10:00Z"
+	}
+},
+{
+	"_id": {
+		"$oid": "650000000000000000001004"
+	},
+	"candidateId": 4,
+	"candidateFullName": "Ігор Мельник",
+	"candidateEmail": "ihor.melnyk@example.com",
+	"source": "Website",
+	"headline": "Product Designer",
+	"summary": "Дизайн-системи та складні B2B-інтерфейси.",
+	"contact": {
+		"city": "Одеса",
+		"links": {
+			"behance": "https://behance.net/imelnyk"
+		}
+	},
+	"skills": [
+		{
+			"name": "Figma",
+			"years": 6,
+			"level": "Expert"
+		},
+		{
+			"name": "Комунікація",
+			"years": 6,
+			"level": "Advanced"
+		}
+	],
+	"portfolio": {
+		"caseStudies": [
+			{
+				"title": "Редизайн кабінету енергопостачальника",
+				"url": "https://behance.net/p/1",
+				"year": 2025
+			},
+			{
+				"title": "Дизайн-система Aurora",
+				"url": "https://behance.net/p/2",
+				"year": 2024
+			}
+		],
+		"preferredTools": [
+			"Figma",
+			"Framer",
+			"Rive"
+		]
+	},
+	"awards": [
+		{
+			"name": "IT Arena Design Award",
+			"year": 2024,
+			"place": 2
+		}
+	],
+	"tags": [
+		"design",
+		"ux"
+	],
+	"createdAt": {
+		"$date": "2026-09-19T14:00:00Z"
+	},
+	"updatedAt": {
+		"$date": "2026-09-19T14:00:00Z"
+	}
+},
+{
+	"_id": {
+		"$oid": "650000000000000000001005"
+	},
+	"candidateId": 5,
+	"candidateFullName": "Софія Ткаченко",
+	"candidateEmail": "sofiia.tkachenko@example.com",
+	"source": "Event",
+	"headline": "Data Engineer",
+	"summary": "ETL на Spark та Airflow, досвід роботи з медичними даними і GDPR.",
+	"contact": {
+		"phone": "+380685556677",
+		"city": "Київ"
+	},
+	"skills": [
+		{
+			"name": "Python",
+			"years": 6,
+			"level": "Advanced"
+		},
+		{
+			"name": "Apache Spark",
+			"years": 4,
+			"level": "Advanced"
+		},
+		{
+			"name": "GDPR",
+			"years": 3,
+			"level": "Intermediate"
+		},
+		{
+			"name": "Docker",
+			"years": 4,
+			"level": "Intermediate"
+		}
+	],
+	"experience": [
+		{
+			"company": "Roche",
+			"position": "Data Engineer",
+			"from": {
+				"$date": "2022-01-10T00:00:00Z"
+			},
+			"to": null,
+			"current": true
+		},
+		{
+			"company": "EPAM",
+			"position": "ETL Developer",
+			"from": {
+				"$date": "2019-04-01T00:00:00Z"
+			},
+			"to": {
+				"$date": "2021-12-31T00:00:00Z"
+			},
+			"current": false
+		}
+	],
+	"education": [
+		{
+			"institution": "КНУ ім. Шевченка",
+			"degree": "Магістр",
+			"field": "Прикладна математика",
+			"year": 2019
+		}
+	],
+	"preferences": {
+		"workMode": "Remote",
+		"relocation": {
+			"ready": true,
+			"countries": [
+				"PL",
+				"DE",
+				"NL"
+			]
+		},
+		"salary": {
+			"min": 4500,
+			"currency": "EUR"
+		}
+	},
+	"languages": [
+		{
+			"code": "uk",
+			"level": "Native"
+		},
+		{
+			"code": "en",
+			"level": "C1"
+		},
+		{
+			"code": "de",
+			"level": "A2"
+		}
+	],
+	"tags": [
+		"data",
+		"python"
+	],
+	"createdAt": {
+		"$date": "2026-08-02T07:30:00Z"
+	},
+	"updatedAt": {
+		"$date": "2026-09-05T16:45:00Z"
+	}
+},
+{
+	"_id": {
+		"$oid": "650000000000000000001006"
+	},
+	"candidateId": 8,
+	"candidateFullName": "Петро Лисенко",
+	"source": "JobBoard",
+	"skills": [
+		{
+			"name": "English B2+"
+		}
+	],
+	"note": "Резюме заповнене частково — кандидат надіслав лише посилання на курс.",
+	"createdAt": {
+		"$date": "2026-09-25T18:05:00Z"
+	},
+	"updatedAt": {
+		"$date": "2026-09-25T18:05:00Z"
+	}
+}]
+

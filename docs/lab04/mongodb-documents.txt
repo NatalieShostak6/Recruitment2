@@ -1,0 +1,109 @@
+// Лаб. 04 — документи в MongoDB очима mongosh/Compass: camelCase, вкладені interviewer/scores/comments/contact/skills,
+// enum-и рядками, без _t, _extraElements, _skills та інших внутрішніх полів .NET. version — поле оптимістичної конкурентності.
+
+> db.interviewNotes.findOne({ _id: ObjectId("6b0afe1cf54c5ba3ff472551") })   // створено через POST + коментар через POST .../comments
+{
+  _id: ObjectId('6b0afe1cf54c5ba3ff472551'),
+  createdAt: ISODate('2026-11-28T16:15:24.879Z'),
+  updatedAt: ISODate('2026-11-28T16:15:24.956Z'),
+  version: 1,
+  applicationId: Long('3'),
+  resumeId: ObjectId('650000000000000000001003'),
+  vacancyId: Long('2'),
+  vacancyTitle: 'Junior QA Engineer',
+  round: 2,
+  stage: 'Technical',
+  interviewer: {
+    userId: 'u-103',
+    displayName: 'Олег Петренко',
+    role: 'QA Lead'
+  },
+  scores: {
+    communication: 9,
+    technical: 8,
+    total: 8.5
+  },
+  recommendation: 'Hire',
+  comments: [
+    {
+      author: 'Олег Петренко',
+      text: 'Тест-дизайн підтягнула, рекомендую.',
+      createdAt: ISODate('2026-11-28T16:15:24.956Z')
+    }
+  ]
+}
+
+> db.resumes.findOne({ _id: ObjectId("650000000000000000001004") })   // seed-документ Лаб. 01, записаний сервісом через BsonClassMap
+{
+  _id: ObjectId('650000000000000000001004'),
+  createdAt: ISODate('2026-09-19T14:00:00.000Z'),
+  updatedAt: ISODate('2026-09-19T14:00:00.000Z'),
+  version: 0,
+  portfolio: {
+    caseStudies: [
+      {
+        title: 'Редизайн кабінету енергопостачальника',
+        url: 'https://behance.net/p/1',
+        year: 2025
+      },
+      {
+        title: 'Дизайн-система Aurora',
+        url: 'https://behance.net/p/2',
+        year: 2024
+      }
+    ],
+    preferredTools: [
+      'Figma',
+      'Framer',
+      'Rive'
+    ]
+  },
+  awards: [
+    {
+      name: 'IT Arena Design Award',
+      year: 2024,
+      place: 2
+    }
+  ],
+  candidateId: Long('4'),
+  candidateFullName: 'Ігор Мельник',
+  candidateEmail: 'ihor.melnyk@example.com',
+  source: 'Website',
+  headline: 'Product Designer',
+  summary: 'Дизайн-системи та складні B2B-інтерфейси.',
+  contact: {
+    city: 'Одеса',
+    links: {
+      behance: 'https://behance.net/imelnyk'
+    }
+  },
+  skills: [
+    {
+      name: 'Figma',
+      years: 6,
+      level: 'Expert'
+    },
+    {
+      name: 'Комунікація',
+      years: 6,
+      level: 'Advanced'
+    }
+  ],
+  tags: [
+    'design',
+    'ux'
+  ]
+}
+
+> // гнучка схема: у кожного резюме свій набір полів
+> db.resumes.find().forEach(d => print(d.candidateFullName + ": " + Object.keys(d).join(", ")))
+Олена Кравець: _id, createdAt, updatedAt, version, experience, education, certifications, publications, languages, latestAssessment, candidateId, candidateFullName, candidateEmail, source, headline, summary, contact, skills, tags
+Андрій Бондар: _id, createdAt, updatedAt, version, experience, openSource, militaryService, languages, candidateId, candidateFullName, candidateEmail, source, headline, summary, contact, skills, tags
+Марина Шевчук: _id, createdAt, updatedAt, version, experience, courses, willingToTravel, latestAssessment, candidateId, candidateFullName, candidateEmail, source, headline, summary, contact, skills, tags
+Ігор Мельник: _id, createdAt, updatedAt, version, portfolio, awards, candidateId, candidateFullName, candidateEmail, source, headline, summary, contact, skills, tags
+Софія Ткаченко: _id, createdAt, updatedAt, version, experience, education, preferences, languages, candidateId, candidateFullName, candidateEmail, source, headline, summary, contact, skills, tags
+Петро Лисенко: _id, createdAt, updatedAt, version, note, candidateId, candidateFullName, source, skills
+
+> // перевірка на витік внутрішніх полів .NET (у методичці — db.reviews.find()): порожній результат = витоку немає
+> db.interviewNotes.find({ $or: [ { _t: { $exists: true } }, { _extraElements: { $exists: true } }, { _comments: { $exists: true } } ] }).toArray()
+[]

@@ -1,0 +1,34 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    INFRASTRUCTURE (Persistence) — доступ до MongoDB: контекст, BsonClassMap, репозиторії, читальні запити,
+    індекси й сідінг. Реалізує інтерфейси, оголошені в Domain (репозиторії) і Application (IResumeQueries тощо).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TalentProfiles.Application\TalentProfiles.Application.csproj" />
+    <ProjectReference Include="..\TalentProfiles.Domain\TalentProfiles.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.15" />
+    <PackageReference Include="MongoDB.Bson" Version="3.14.1" />
+    <PackageReference Include="MongoDB.Driver" Version="3.14.1" />
+  </ItemGroup>
+
+  <!-- Seed-дані (Extended JSON, ті самі документи, що й у скрипті Лаб. 01) вбудовані в збірку. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Seeding\Data\*.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="TalentProfiles.Tests" />
+  </ItemGroup>
+
+</Project>

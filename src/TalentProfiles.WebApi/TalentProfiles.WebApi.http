@@ -1,0 +1,134 @@
+# Talent Profiles API (Лаб. 04) — запити для VS Code REST Client / Visual Studio / Rider.
+# Запуск: dotnet run --project src/Recruitment.AppHost  (або src/TalentProfiles.WebApi з MongoDB з docker-compose)
+@base = https://localhost:7174
+@resumeId = 650000000000000000001001
+@noteId = 650000000000000000002001
+
+### ---------- РЕЗЮМЕ ----------
+
+### Список: курсорна пагінація (наступна сторінка — ?after=<nextCursor>)
+GET {{base}}/api/resumes?limit=3
+
+### Фільтр по вкладеному масиву skills ($elemMatch: навичка + досвід в одному елементі)
+GET {{base}}/api/resumes?skill=C%23&minYears=5
+
+### Повнотекстовий пошук (text-індекс tx_resumes_fulltext)
+GET {{base}}/api/resumes?search=мікросервіси
+
+### Повне резюме: секції поза моделлю — в additionalSections; версія — у заголовку ETag
+GET {{base}}/api/resumes/{{resumeId}}
+
+### Топ навичок (aggregation pipeline: $unwind → $group → $sort)
+GET {{base}}/api/resumes/stats/top-skills?limit=5
+
+### Створити резюме → 201 + Location з рядковим ObjectId
+POST {{base}}/api/resumes
+Content-Type: application/json
+
+{
+  "candidateId": 42,
+  "candidateFullName": "Demo Candidate",
+  "candidateEmail": "demo.candidate@example.com",
+  "source": "Referral",
+  "headline": "Middle .NET Developer",
+  "summary": "ASP.NET Core, MongoDB, CQRS.",
+  "contact": { "city": "Kyiv", "links": { "github": "https://github.com/demo" } },
+  "skills": [ { "name": "C#", "years": 4, "level": "Advanced" }, { "name": "MongoDB", "years": 2 } ],
+  "tags": [ "dotnet", "Demo" ]
+}
+
+### Невалідне створення → 400 з усіма помилками разом (обробник не викликається)
+POST {{base}}/api/resumes
+Content-Type: application/json
+
+{
+  "candidateId": 0,
+  "candidateFullName": "",
+  "candidateEmail": "not-an-email",
+  "source": "Website",
+  "skills": [ { "name": "C#", "years": 99 }, { "name": "c#" } ],
+  "contact": { "phone": "12" }
+}
+
+### Оновити «шапку» з If-Match → 200 + новий ETag; повтор з тим самим If-Match → 409
+PUT {{base}}/api/resumes/{{resumeId}}
+Content-Type: application/json
+If-Match: "0"
+
+{
+  "candidateFullName": "Олена Кравець",
+  "candidateEmail": "olena.kravets@example.com",
+  "headline": "Lead .NET Developer",
+  "summary": "Сім років на бекенді: мікросервіси, ASP.NET Core, SQL Server, черги повідомлень.",
+  "contact": { "phone": "+380671112233", "city": "Львів", "links": { "github": "https://github.com/okravets" } },
+  "tags": [ "dotnet", "backend", "lead" ]
+}
+
+### Додати навичку (дубль назви → 400, правило домену)
+POST {{base}}/api/resumes/{{resumeId}}/skills
+Content-Type: application/json
+
+{ "name": "MongoDB", "years": 2, "level": "Intermediate" }
+
+### Прибрати останню навичку → 400 (резюме без навичок — порушення інваріанта)
+DELETE {{base}}/api/resumes/650000000000000000001006/skills/English%20B2%2B
+
+### Видалити резюме, на яке посилаються нотатки → 409
+DELETE {{base}}/api/resumes/{{resumeId}}
+
+### ---------- НОТАТКИ СПІВБЕСІД ----------
+
+### Список із фільтром і totalCount ($facet)
+GET {{base}}/api/interview-notes?resumeId={{resumeId}}&page=1&pageSize=2
+
+### Нотатка (ETag = версія)
+GET {{base}}/api/interview-notes/{{noteId}}
+
+### Статистика по вакансіях (aggregation pipeline: $group)
+GET {{base}}/api/interview-notes/stats/by-vacancy
+
+### Оцінка 15 → 400 ДО виклику обробника (у лозі: "handler was NOT executed", жодної команди insert)
+POST {{base}}/api/interview-notes
+Content-Type: application/json
+
+{
+  "applicationId": 2, "resumeId": "650000000000000000001002", "vacancyId": 1,
+  "vacancyTitle": "Senior .NET Developer", "round": 1, "stage": "Technical",
+  "interviewer": { "userId": "u-101", "displayName": "Тарас Гнатюк", "role": "Tech Lead" },
+  "scores": { "technical": 15, "communication": 8 }, "recommendation": "Hire"
+}
+
+### Валідна нотатка → 201; повторний запит (той самий раунд заявки) → 400
+POST {{base}}/api/interview-notes
+Content-Type: application/json
+
+{
+  "applicationId": 2, "resumeId": "650000000000000000001002", "vacancyId": 1,
+  "vacancyTitle": "Senior .NET Developer", "round": 1, "stage": "Technical",
+  "interviewer": { "userId": "u-101", "displayName": "Тарас Гнатюк", "role": "Tech Lead" },
+  "scores": { "technical": 8, "communication": 9 }, "recommendation": "Hire"
+}
+
+### Перенести нотатку на зайнятий раунд → 409 Duplicate key (unique-індекс ux_notes_application_round)
+PUT {{base}}/api/interview-notes/650000000000000000002002
+Content-Type: application/json
+
+{ "round": 1, "stage": "Final", "scores": { "motivation": 9, "culture": 9 }, "recommendation": "Hire" }
+
+### StrongHire з total < 8 → 400 (DomainException)
+PUT {{base}}/api/interview-notes/{{noteId}}
+Content-Type: application/json
+
+{ "round": 1, "stage": "Technical", "scores": { "technical": 6 }, "recommendation": "StrongHire" }
+
+### Додати коментар у вкладений масив
+POST {{base}}/api/interview-notes/{{noteId}}/comments
+Content-Type: application/json
+
+{ "author": "Ірина Іванова", "text": "Готова до офферу." }
+
+### 400 — некоректний ObjectId; 404 — валідний, але неіснуючий
+GET {{base}}/api/interview-notes/not-an-object-id
+
+###
+GET {{base}}/api/interview-notes/650000000000000000009999

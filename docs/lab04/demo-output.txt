@@ -1,0 +1,73 @@
+# Лаб. 04 — справжній вивід `bash scripts/demo-lab04.sh` (API на https://localhost:7174, свіжа база talent_profiles_demo,
+# яку сервіс сам створив і наповнив документами Лаб. 01). Тіла відповідей обрізано до 600 символів.
+
+##### ЧИТАННЯ: курсорна пагінація, $elemMatch, повнотекстовий пошук, агрегації
+== GET /api/resumes?limit=2 -> 200
+{"items":[{"id":"650000000000000000001006","candidateId":8,"candidateFullName":"Петро Лисенко","source":"JobBoard","headline":null,"skills":[{"name":"English B2+","years":null,"level":null}],"tags":[],"updatedAt":"2026-09-25T18:05:00Z","version":0},{"id":"650000000000000000001005","candidateId":5,"candidateFullName":"Софія Ткаченко","source":"Event","headline":"Data Engineer","skills":[{"name":"Python","years":6,"level":"Advanced"},{"name":"Apache Spark","years":4,"level":"Advanced"},{"name":"GDPR","years":3,"level":"Intermediate"},{"name":"Docker","years":4,"level":"I
+== GET /api/resumes?skill=C%23&minYears=6 -> 200
+{"items":[{"id":"650000000000000000001001","candidateId":1,"candidateFullName":"Олена Кравець","source":"LinkedIn","headline":"Senior .NET Developer","skills":[{"name":"C#","years":7,"level":"Expert"},{"name":"ASP.NET Core","years":6,"level":"Expert"},{"name":"SQL Server","years":7,"level":"Advanced"},{"name":"Dapper","years":3,"level":"Advanced"},{"name":"Docker","years":4,"level":"Intermediate"}],"tags":["dotnet","backend","senior"],"updatedAt":"2026-09-18T12:30:00Z","version":0}],"limit":20,"nextCursor":null,"hasMore":false}
+
+== GET /api/resumes?search=%D0%BC%D1%96%D0%BA%D1%80%D0%BE%D1%81%D0%B5%D1%80%D0%B2%D1%96%D1%81%D0%B8 -> 200
+{"items":[{"id":"650000000000000000001001","candidateId":1,"candidateFullName":"Олена Кравець","source":"LinkedIn","headline":"Senior .NET Developer","skills":[{"name":"C#","years":7,"level":"Expert"},{"name":"ASP.NET Core","years":6,"level":"Expert"},{"name":"SQL Server","years":7,"level":"Advanced"},{"name":"Dapper","years":3,"level":"Advanced"},{"name":"Docker","years":4,"level":"Intermediate"}],"tags":["dotnet","backend","senior"],"updatedAt":"2026-09-18T12:30:00Z","version":0}],"limit":20,"nextCursor":null,"hasMore":false}
+
+== GET /api/resumes/stats/top-skills?limit=3 -> 200
+[{"skill":"Docker","candidates":3,"averageYears":4.3},{"skill":"ASP.NET Core","candidates":2,"averageYears":5},{"skill":"C#","candidates":2,"averageYears":6}]
+
+== GET /api/interview-notes/stats/by-vacancy -> 200
+[{"vacancyId":1,"vacancyTitle":"Senior .NET Developer","rounds":2,"averageTotal":8.85,"recommendations":{"Hire":1,"StrongHire":1}},{"vacancyId":7,"vacancyTitle":"DevOps Engineer","rounds":1,"averageTotal":8,"recommendations":{"Hire":1}},{"vacancyId":6,"vacancyTitle":"Frontend Developer (React)","rounds":1,"averageTotal":7.5,"recommendations":{"Hire":1}},{"vacancyId":2,"vacancyTitle":"Junior QA Engineer","rounds":1,"averageTotal":7,"recommendations":{"Hold":1}}]
+
+##### ВАЛІДАЦІЯ ДО ОБРОБНИКА: оцінка 15 -> 400 (у лозі: 'handler was NOT executed', жодного insert)
+== POST /api/interview-notes -> 400
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"instance":"POST /api/interview-notes","errors":{"Scores.technical":["Score 'technical' must be between 0 and 10 (actual: 15)."]},"traceId":"00-51eb1c03947ff34f15554376cae7edf3-d34657aa14b55fbc-01","correlationId":"51eb1c03947ff34f15554376cae7edf3"}
+
+##### СТВОРЕННЯ: 201 + Location з рядковим ObjectId; повтор того ж раунду -> 400 (асинхронний валідатор)
+== POST /api/interview-notes -> 201
+ETag: "0"
+Location: https://localhost:7174/api/interview-notes/6b0afdf9f54c5ba3ff47254a
+{"id":"6b0afdf9f54c5ba3ff47254a"}
+
+== POST /api/interview-notes -> 400
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"instance":"POST /api/interview-notes","errors":{"Round":["Round 1 of application 13436 already has an interview note."]},"traceId":"00-5317f38ef514266f530cfd79a3ae0660-22dcbcbc2997c58a-01","correlationId":"5317f38ef514266f530cfd79a3ae0660"}
+
+##### КОНФЛІКТ ВЕРСІЙ: ETag з GET -> PUT з If-Match (200) -> той самий If-Match ще раз (409)
+== GET /api/interview-notes/6b0afdf9f54c5ba3ff47254a -> 200
+ETag: "0"
+{"id":"6b0afdf9f54c5ba3ff47254a","applicationId":13436,"resumeId":"650000000000000000001002","vacancyId":1,"vacancyTitle":"Senior .NET Developer","round":1,"stage":"Technical","interviewer":{"userId":"u-101","displayName":"Тарас Гнатюк","role":"Tech Lead"},"scores":{"communication":8,"technical":8},"totalScore":8,"recommendation":"Hire","comments":[],"additionalSections":{},"createdAt":"2026-11-28T16:14:49.231Z","updatedAt":null,"version":0}
+
+== PUT /api/interview-notes/6b0afdf9f54c5ba3ff47254a [If-Match: "0"] -> 200
+ETag: "1"
+{"id":"6b0afdf9f54c5ba3ff47254a","applicationId":13436,"resumeId":"650000000000000000001002","vacancyId":1,"vacancyTitle":"Senior .NET Developer","round":1,"stage":"Final","interviewer":{"userId":"u-101","displayName":"Тарас Гнатюк","role":"Tech Lead"},"scores":{"culture":9,"technical":9},"totalScore":9,"recommendation":"StrongHire","comments":[],"additionalSections":{},"createdAt":"2026-11-28T16:14:49.231Z","updatedAt":"2026-11-28T16:14:50.0373386Z","version":1}
+
+== PUT /api/interview-notes/6b0afdf9f54c5ba3ff47254a [If-Match: "0"] -> 409
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.10","title":"Conflict with the current state.","status":409,"detail":"InterviewNote '6b0afdf9f54c5ba3ff47254a' has version 1, but version 0 was expected. Reload it and retry.","instance":"PUT /api/interview-notes/6b0afdf9f54c5ba3ff47254a","errorCode":"version_conflict","traceId":"00-aa3fd6f2aca9174cc90cb6d111f279ee-3e46c3e9f1c64b3d-01","correlationId":"aa3fd6f2aca9174cc90cb6d111f279ee"}
+
+##### ДУБЛІКАТ КЛЮЧА: перенести нотатку на зайнятий раунд -> 409 від unique-індексу MongoDB
+== POST /api/interview-notes -> 201
+ETag: "0"
+Location: https://localhost:7174/api/interview-notes/6b0afdfaf54c5ba3ff47254e
+{"id":"6b0afdfaf54c5ba3ff47254e"}
+
+== PUT /api/interview-notes/6b0afdfaf54c5ba3ff47254e -> 409
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.10","title":"Duplicate key.","status":409,"detail":"A document with the same unique key already exists (ux_notes_application_round).","instance":"PUT /api/interview-notes/6b0afdfaf54c5ba3ff47254e","errorCode":"duplicate_key","index":"ux_notes_application_round","traceId":"00-37f8e1b5b35ef0828137182161ab620f-0c0541acbc8633ac-01","correlationId":"37f8e1b5b35ef0828137182161ab620f"}
+
+##### ПРАВИЛО ДОМЕНУ (StrongHire з total < 8) -> 400; 404; некоректний ObjectId -> 400
+== PUT /api/interview-notes/6b0afdfaf54c5ba3ff47254e -> 400
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"Business rule violation.","status":400,"detail":"StrongHire requires a total score of at least 8 (actual: 6).","instance":"PUT /api/interview-notes/6b0afdfaf54c5ba3ff47254e","traceId":"00-7fffb4da3e24d9c6002b8b8976d4c2d6-2998c55495f26d5d-01","correlationId":"7fffb4da3e24d9c6002b8b8976d4c2d6"}
+
+== GET /api/interview-notes/650000000000000000009999 -> 404
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"Resource not found.","status":404,"detail":"InterviewNote '650000000000000000009999' was not found.","instance":"GET /api/interview-notes/650000000000000000009999","traceId":"00-7f01ffcc0624b82446fb42a2c0acb09a-d031a7d3f6d84d0f-01","correlationId":"7f01ffcc0624b82446fb42a2c0acb09a"}
+
+== GET /api/interview-notes/not-an-object-id -> 400
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"One or more validation errors occurred.","status":400,"instance":"GET /api/interview-notes/not-an-object-id","errors":{"Id":["Id must be a valid ObjectId"]},"traceId":"00-a2a289f3a9be1ece54d4266674f3076a-7ccd3bfdb0860642-01","correlationId":"a2a289f3a9be1ece54d4266674f3076a"}
+
+##### ЦІЛІСНІСТЬ ПОСИЛАНЬ: резюме з нотатками не видаляється -> 409
+== DELETE /api/resumes/650000000000000000001002 -> 409
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.10","title":"Conflict with the current state.","status":409,"detail":"Resume '650000000000000000001002' is referenced by 2 interview note(s); delete them first.","instance":"DELETE /api/resumes/650000000000000000001002","errorCode":"resume_has_interview_notes","traceId":"00-720fbc17bf14b38e6b7d65be81129158-67985243a3d63182-01","correlationId":"720fbc17bf14b38e6b7d65be81129158"}
+
+##### ПРИБИРАННЯ: видалення демо-нотаток -> 204
+== DELETE /api/interview-notes/6b0afdf9f54c5ba3ff47254a -> 204
+
+
+== DELETE /api/interview-notes/6b0afdfaf54c5ba3ff47254e -> 204
+
+
