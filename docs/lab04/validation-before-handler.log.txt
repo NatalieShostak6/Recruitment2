@@ -1,0 +1,55 @@
+# Лаб. 04 — фрагмент логу Serilog (консоль, Development), справжній вивід під час bash scripts/demo-lab04.sh.
+# Рівень MongoDB.Command = Debug: видно КОЖНУ команду до MongoDB. Довгі рядки команд обрізано до 230 символів (… у кінці).
+#
+# 1) Оцінка 15 (аналог «Rating = 10» з методички) → 400. LoggingBehavior: "handler was NOT executed".
+#    До бази йдуть лише два find асинхронних валідаторів (чи існує резюме, чи вільний раунд) — жодного insert.
+# 2) Той самий запит з коректною оцінкою → обробник виконується: з'являється команда insert і "Handled ..." → 201.
+# 3) Повтор → 400 від асинхронного валідатора (раунд заявки вже зайнятий), обробник знову не виконувався.
+
+[18:14:48 INF] 51eb1c03947ff34f15554376cae7edf3 TalentProfiles.Application.Common.Behaviors.LoggingBehavior
+      Handling CreateInterviewNoteCommand {"ApplicationId": 13436, "ResumeId": "650000000000000000001002", "VacancyId": 1, "VacancyTitle": "Senior .NET Developer", "Round": 1, "Stage": "Technical", "Interviewer": {"UserId": "u-101…
+[18:14:48 DBG] 51eb1c03947ff34f15554376cae7edf3 MongoDB.Command
+      1 3 localhost 27017 19 20 16 Command started find talent_profiles_demo { "find" : "resumes", "filter" : { "_id" : { "$oid" : "650000000000000000001002" } }, "projection" : { "_id" : 1 }, "limit" : 1, "$db" : "talent_profiles…
+[18:14:48 DBG] 51eb1c03947ff34f15554376cae7edf3 MongoDB.Command
+      1 3 localhost 27017 19 20 16 Command succeeded find talent_profiles_demo 2.1341 { "cursor" : { "firstBatch" : [{ "_id" : { "$oid" : "650000000000000000001002" } }], "id" : 0, "ns" : "talent_profiles_demo.resumes" }, "ok" : 1…
+[18:14:48 DBG] 51eb1c03947ff34f15554376cae7edf3 MongoDB.Command
+      1 3 localhost 27017 19 21 17 Command started find talent_profiles_demo { "find" : "interviewNotes", "filter" : { "applicationId" : 13436, "round" : 1 }, "projection" : { "_id" : 1 }, "limit" : 1, "$db" : "talent_profiles_dem…
+[18:14:48 DBG] 51eb1c03947ff34f15554376cae7edf3 MongoDB.Command
+      1 3 localhost 27017 19 21 17 Command succeeded find talent_profiles_demo 2.2792 { "cursor" : { "firstBatch" : [], "id" : 0, "ns" : "talent_profiles_demo.interviewNotes" }, "ok" : 1.0 }
+[18:14:49 WRN] 51eb1c03947ff34f15554376cae7edf3 TalentProfiles.Application.Common.Behaviors.LoggingBehavior
+      CreateInterviewNoteCommand rejected by validation in 106 ms, handler was NOT executed: [{"PropertyName": "Scores.technical", "ErrorMessage": "Score 'technical' must be between 0 and 10 (actual: 15)."}]
+[18:14:49 INF] 51eb1c03947ff34f15554376cae7edf3 Serilog.AspNetCore.RequestLoggingMiddleware
+      HTTP POST /api/interview-notes responded 400 in 190.2372 ms
+[18:14:49 INF] 9f535deb633bc02b132e58e482f69500 TalentProfiles.Application.Common.Behaviors.LoggingBehavior
+      Handling CreateInterviewNoteCommand {"ApplicationId": 13436, "ResumeId": "650000000000000000001002", "VacancyId": 1, "VacancyTitle": "Senior .NET Developer", "Round": 1, "Stage": "Technical", "Interviewer": {"UserId": "u-101…
+[18:14:49 DBG] 9f535deb633bc02b132e58e482f69500 MongoDB.Command
+      1 3 localhost 27017 19 22 18 Command started find talent_profiles_demo { "find" : "resumes", "filter" : { "_id" : { "$oid" : "650000000000000000001002" } }, "projection" : { "_id" : 1 }, "limit" : 1, "$db" : "talent_profiles…
+[18:14:49 DBG] 9f535deb633bc02b132e58e482f69500 MongoDB.Command
+      1 3 localhost 27017 19 22 18 Command succeeded find talent_profiles_demo 1.6875 { "cursor" : { "firstBatch" : [{ "_id" : { "$oid" : "650000000000000000001002" } }], "id" : 0, "ns" : "talent_profiles_demo.resumes" }, "ok" : 1…
+[18:14:49 DBG] 9f535deb633bc02b132e58e482f69500 MongoDB.Command
+      1 3 localhost 27017 19 23 19 Command started find talent_profiles_demo { "find" : "interviewNotes", "filter" : { "applicationId" : 13436, "round" : 1 }, "projection" : { "_id" : 1 }, "limit" : 1, "$db" : "talent_profiles_dem…
+[18:14:49 DBG] 9f535deb633bc02b132e58e482f69500 MongoDB.Command
+      1 3 localhost 27017 19 23 19 Command succeeded find talent_profiles_demo 1.5966 { "cursor" : { "firstBatch" : [], "id" : 0, "ns" : "talent_profiles_demo.interviewNotes" }, "ok" : 1.0 }
+[18:14:49 DBG] 9f535deb633bc02b132e58e482f69500 MongoDB.Command
+      1 3 localhost 27017 19 24 20 Command started insert talent_profiles_demo { "insert" : "interviewNotes", "ordered" : true, "$db" : "talent_profiles_demo", "lsid" : { "id" : { "$binary" : { "base64" : "wjtynyjQT6qp7ZamrOQKEg==…
+[18:14:49 DBG] 9f535deb633bc02b132e58e482f69500 MongoDB.Command
+      1 3 localhost 27017 19 24 20 Command succeeded insert talent_profiles_demo 2.2975 { "n" : 1, "ok" : 1.0 }
+[18:14:49 INF] 9f535deb633bc02b132e58e482f69500 TalentProfiles.Application.Common.Behaviors.LoggingBehavior
+      Handled CreateInterviewNoteCommand in 12 ms -> "6b0afdf9f54c5ba3ff47254a"
+[18:14:49 INF] 9f535deb633bc02b132e58e482f69500 Serilog.AspNetCore.RequestLoggingMiddleware
+      HTTP POST /api/interview-notes responded 201 in 27.6911 ms
+[18:14:49 INF] 5317f38ef514266f530cfd79a3ae0660 TalentProfiles.Application.Common.Behaviors.LoggingBehavior
+      Handling CreateInterviewNoteCommand {"ApplicationId": 13436, "ResumeId": "650000000000000000001002", "VacancyId": 1, "VacancyTitle": "Senior .NET Developer", "Round": 1, "Stage": "Technical", "Interviewer": {"UserId": "u-101…
+[18:14:49 DBG] 5317f38ef514266f530cfd79a3ae0660 MongoDB.Command
+      1 3 localhost 27017 19 25 21 Command started find talent_profiles_demo { "find" : "resumes", "filter" : { "_id" : { "$oid" : "650000000000000000001002" } }, "projection" : { "_id" : 1 }, "limit" : 1, "$db" : "talent_profiles…
+[18:14:49 DBG] 5317f38ef514266f530cfd79a3ae0660 MongoDB.Command
+      1 3 localhost 27017 19 25 21 Command succeeded find talent_profiles_demo 2.1472 { "cursor" : { "firstBatch" : [{ "_id" : { "$oid" : "650000000000000000001002" } }], "id" : 0, "ns" : "talent_profiles_demo.resumes" }, "ok" : 1…
+[18:14:49 DBG] 5317f38ef514266f530cfd79a3ae0660 MongoDB.Command
+      1 3 localhost 27017 19 26 22 Command started find talent_profiles_demo { "find" : "interviewNotes", "filter" : { "applicationId" : 13436, "round" : 1 }, "projection" : { "_id" : 1 }, "limit" : 1, "$db" : "talent_profiles_dem…
+[18:14:49 DBG] 5317f38ef514266f530cfd79a3ae0660 MongoDB.Command
+      1 3 localhost 27017 19 26 22 Command succeeded find talent_profiles_demo 1.6494 { "cursor" : { "firstBatch" : [{ "_id" : { "$oid" : "6b0afdf9f54c5ba3ff47254a" } }], "id" : 0, "ns" : "talent_profiles_demo.interviewNotes" }, "…
+[18:14:49 WRN] 5317f38ef514266f530cfd79a3ae0660 TalentProfiles.Application.Common.Behaviors.LoggingBehavior
+      CreateInterviewNoteCommand rejected by validation in 6 ms, handler was NOT executed: [{"PropertyName": "Round", "ErrorMessage": "Round 1 of application 13436 already has an interview note."}]
+[18:14:49 INF] 5317f38ef514266f530cfd79a3ae0660 Serilog.AspNetCore.RequestLoggingMiddleware
+      HTTP POST /api/interview-notes responded 400 in 12.5936 ms
+[18:14:49 INF] e03784cba6da0299215a0264a21f5480 TalentProfiles.Application.Common.Behaviors.LoggingBehavior

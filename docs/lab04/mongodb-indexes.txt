@@ -1,0 +1,111 @@
+// Лаб. 04 — справжній вивід mongosh для бази, яку СЕРВІС створив сам на старті (IndexCreationService + сідери).
+// Повторити: docker exec -it lab01-mongo mongosh talent_profiles_demo   (або mongosh у Compass)
+
+> db.resumes.getIndexes()
+[
+  {
+    v: 2,
+    key: {
+      _id: 1
+    },
+    name: '_id_'
+  },
+  {
+    v: 2,
+    key: {
+      candidateId: 1
+    },
+    name: 'ux_resumes_candidateId',
+    unique: true
+  },
+  {
+    v: 2,
+    key: {
+      'skills.name': 1,
+      'skills.years': -1
+    },
+    name: 'ix_resumes_skill_years'
+  },
+  {
+    v: 2,
+    key: {
+      _fts: 'text',
+      _ftsx: 1
+    },
+    name: 'tx_resumes_fulltext',
+    weights: {
+      headline: 5,
+      summary: 1
+    },
+    default_language: 'none',
+    language_override: 'language',
+    textIndexVersion: 3
+  },
+  {
+    v: 2,
+    key: {
+      updatedAt: -1
+    },
+    name: 'ix_resumes_updatedAt'
+  }
+]
+
+> db.interviewNotes.getIndexes()
+[
+  {
+    v: 2,
+    key: {
+      _id: 1
+    },
+    name: '_id_'
+  },
+  {
+    v: 2,
+    key: {
+      applicationId: 1,
+      round: 1
+    },
+    name: 'ux_notes_application_round',
+    unique: true
+  },
+  {
+    v: 2,
+    key: {
+      'interviewer.userId': 1,
+      createdAt: -1
+    },
+    name: 'ix_notes_interviewer'
+  },
+  {
+    v: 2,
+    key: {
+      resumeId: 1,
+      createdAt: -1
+    },
+    name: 'ix_notes_resume_createdAt'
+  }
+]
+
+> db.getCollectionInfos({}, {nameOnly: false}).map(c => ({ name: c.name, validationLevel: c.options.validationLevel, required: c.options.validator.$jsonSchema.required }))
+[
+  {
+    name: 'interviewNotes',
+    validationLevel: 'moderate',
+    required: [
+      'applicationId',
+      'resumeId',
+      'round',
+      'interviewer'
+    ]
+  },
+  {
+    name: 'resumes',
+    validationLevel: 'moderate',
+    required: [
+      'candidateId',
+      'candidateFullName',
+      'source',
+      'skills'
+    ]
+  }
+]
