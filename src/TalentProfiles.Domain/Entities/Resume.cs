@@ -73,20 +73,30 @@ public sealed class Resume : BaseEntity
         var skill = _skills.FirstOrDefault(s => s.HasSameName(name))
             ?? throw new DomainException($"Resume has no skill '{name}'.");
 
+        if (_skills.Count == 1)
+        {
+            throw new DomainException("A resume must list at least one skill."); // перевірка ДО зміни стану
+        }
+
         _skills.Remove(skill);
-        EnsureHasSkills();
         Touch();
     }
 
+    /// <summary>Спершу валідуються всі значення, потім вони присвоюються: помилка не лишає резюме напівзміненим.</summary>
     private void SetProfile(string candidateFullName, Email? candidateEmail, string? headline, string? summary,
         ContactInfo? contact, IEnumerable<string>? tags)
     {
-        CandidateFullName = Guard.Required(candidateFullName, "Candidate full name", MaxFullNameLength);
+        var fullName = Guard.Required(candidateFullName, "Candidate full name", MaxFullNameLength);
+        var validHeadline = Guard.Optional(headline, "Headline", MaxHeadlineLength);
+        var validSummary = Guard.Optional(summary, "Summary", MaxSummaryLength);
+        var normalizedTags = NormalizeTags(tags);
+
+        CandidateFullName = fullName;
         CandidateEmail = candidateEmail;
-        Headline = Guard.Optional(headline, "Headline", MaxHeadlineLength);
-        Summary = Guard.Optional(summary, "Summary", MaxSummaryLength);
+        Headline = validHeadline;
+        Summary = validSummary;
         Contact = contact;
-        _tags = NormalizeTags(tags);
+        _tags = normalizedTags;
     }
 
     private void AppendSkill(Skill skill)

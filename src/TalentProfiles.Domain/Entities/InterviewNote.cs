@@ -68,17 +68,27 @@ public sealed class InterviewNote : BaseEntity
         Touch();
     }
 
+    /// <summary>Спершу перевіряються ВСІ правила, потім змінюється стан: відхилена переоцінка не лишає нотатку напівзміненою.</summary>
     private void SetAssessment(int round, InterviewStage stage, InterviewScores scores, Recommendation recommendation)
     {
-        Round = Guard.InRange(round, MinRound, MaxRound, "Round");
-        Stage = Guard.Defined(stage, "Stage");
-        Scores = scores ?? throw new DomainException("Scores are required.");
-        Recommendation = Guard.Defined(recommendation, "Recommendation");
+        Guard.InRange(round, MinRound, MaxRound, "Round");
+        Guard.Defined(stage, "Stage");
+        if (scores is null)
+        {
+            throw new DomainException("Scores are required.");
+        }
 
-        if (Recommendation == Recommendation.StrongHire && Scores.Total < StrongHireMinTotal)
+        Guard.Defined(recommendation, "Recommendation");
+
+        if (recommendation == Recommendation.StrongHire && scores.Total < StrongHireMinTotal)
         {
             throw new DomainException(
-                $"StrongHire requires a total score of at least {StrongHireMinTotal} (actual: {Scores.Total}).");
+                $"StrongHire requires a total score of at least {StrongHireMinTotal} (actual: {scores.Total}).");
         }
+
+        Round = round;
+        Stage = stage;
+        Scores = scores;
+        Recommendation = recommendation;
     }
 }

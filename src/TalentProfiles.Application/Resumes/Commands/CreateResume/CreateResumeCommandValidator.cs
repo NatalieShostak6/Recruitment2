@@ -12,6 +12,7 @@ public sealed class CreateResumeCommandValidator : AbstractValidator<CreateResum
             x => x.Summary, x => x.Contact, x => x.Tags);
 
         RuleFor(x => x.Skills)
+            .Cascade(CascadeMode.Stop) // без skills наступні Must не виконуються (інакше NullReferenceException → 500)
             .NotEmpty().WithMessage("At least one skill is required.")
             .Must(s => s.Count <= Resume.MaxSkills).WithMessage($"At most {Resume.MaxSkills} skills are allowed.")
             .Must(s => s.Where(i => i?.Name is not null)

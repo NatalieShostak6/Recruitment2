@@ -24,6 +24,7 @@ public sealed class InterviewAssessmentValidator<T> : AbstractValidator<T> where
         RuleFor(x => x.Recommendation).IsInEnum();
 
         RuleFor(x => x.Scores)
+            .Cascade(CascadeMode.Stop) // без scores перевірка кількості не виконується
             .NotEmpty().WithMessage("At least one score criterion is required.")
             .Must(s => s.Count <= InterviewScores.MaxCriteria)
             .WithMessage($"At most {InterviewScores.MaxCriteria} score criteria are allowed.");
