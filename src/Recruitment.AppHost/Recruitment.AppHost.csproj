@@ -20,6 +20,8 @@
     <ProjectReference Include="..\Recruitment.Api\Recruitment.Api.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\VacancyCatalog.Api\VacancyCatalog.Api.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\TalentProfiles.WebApi\TalentProfiles.WebApi.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\Recruitment.Aggregator\Recruitment.Aggregator.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\Recruitment.ApiGateway\Recruitment.ApiGateway.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
 </Project>
