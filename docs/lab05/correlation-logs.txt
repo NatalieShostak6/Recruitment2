@@ -1,0 +1,46 @@
+# Усі записи логів з CorrelationId=lab05-demo-card-19412 (File sinks п'яти сервісів, CompactJsonFormatter).
+# Формат витягу: час | ServiceName | шаблон повідомлення | TraceId. Повні JSON-записи — нижче.
+21:34:53.460 | gateway | Request started {Method} {Path}{QueryString} from {ClientIp} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.460 | gateway | Routing {Method} {Path} via route {RouteId} to cluster {ClusterId} at {Destination} (team {Team}, version {RouteVersion}) | b36ac471b926dd247931cdd07367ebcc
+21:34:53.460 | gateway | Proxying to {targetUrl} {version} {versionPolicy} {isStreaming} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.462 | aggregator | Request started {Method} {Path}{QueryString} from {ClientIp} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.464 | aggregator | Calling {Service} for {Resource} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.466 | recruitment-api | Request started {Method} {Path}{QueryString} from {ClientIp} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.470 | recruitment-api | Request finished {Method} {Path} with {StatusCode} in {ElapsedMs} ms | b36ac471b926dd247931cdd07367ebcc
+21:34:53.471 | aggregator | {Service} responded in {ElapsedMs} ms ({Resource}: {Outcome}) | b36ac471b926dd247931cdd07367ebcc
+21:34:53.471 | aggregator | Calling {Service} for {Resource} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.472 | aggregator | Calling {Service} for {Resource} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.472 | aggregator | Calling {Service} for {Resource} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.472 | recruitment-api | Request started {Method} {Path}{QueryString} from {ClientIp} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.473 | vacancy-catalog-api | Request started {Method} {Path}{QueryString} from {ClientIp} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.473 | talent-profiles-api | Request started {Method} {Path}{QueryString} from {ClientIp} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.475 | recruitment-api | Request finished {Method} {Path} with {StatusCode} in {ElapsedMs} ms | b36ac471b926dd247931cdd07367ebcc
+21:34:53.475 | aggregator | {Service} responded in {ElapsedMs} ms ({Resource}: {Outcome}) | b36ac471b926dd247931cdd07367ebcc
+21:34:53.476 | talent-profiles-api | Handling {RequestName} {@Request} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.478 | talent-profiles-api | {TopologyId} {DriverConnectionId} {ServerHost} {ServerPort} {ServerConnectionId} {RequestId} {OperationId} {Message} {CommandName} {DatabaseName} {Command} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.481 | talent-profiles-api | {TopologyId} {DriverConnectionId} {ServerHost} {ServerPort} {ServerConnectionId} {RequestId} {OperationId} {Message} {CommandName} {DatabaseName} {DurationMS} {Reply} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.482 | talent-profiles-api | Handled {RequestName} in {ElapsedMs} ms -> {ResponseType} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.482 | talent-profiles-api | Request finished {Method} {Path} with {StatusCode} in {ElapsedMs} ms | b36ac471b926dd247931cdd07367ebcc
+21:34:53.482 | aggregator | {Service} responded in {ElapsedMs} ms ({Resource}: {Outcome}) | b36ac471b926dd247931cdd07367ebcc
+21:34:53.483 | aggregator | Calling {Service} for {Resource} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.483 | talent-profiles-api | Request started {Method} {Path}{QueryString} from {ClientIp} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.485 | vacancy-catalog-api | Executed DbCommand ({elapsed}ms) [Parameters=[{parameters}], CommandType='{commandType}', CommandTimeout='{commandTimeout}']{newLine}{commandText} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.485 | talent-profiles-api | Handling {RequestName} {@Request} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.486 | talent-profiles-api | {TopologyId} {DriverConnectionId} {ServerHost} {ServerPort} {ServerConnectionId} {RequestId} {OperationId} {Message} {CommandName} {DatabaseName} {Command} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.488 | talent-profiles-api | {TopologyId} {DriverConnectionId} {ServerHost} {ServerPort} {ServerConnectionId} {RequestId} {OperationId} {Message} {CommandName} {DatabaseName} {DurationMS} {Reply} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.488 | vacancy-catalog-api | Request finished {Method} {Path} with {StatusCode} in {ElapsedMs} ms | b36ac471b926dd247931cdd07367ebcc
+21:34:53.489 | aggregator | {Service} responded in {ElapsedMs} ms ({Resource}: {Outcome}) | b36ac471b926dd247931cdd07367ebcc
+21:34:53.491 | talent-profiles-api | Handled {RequestName} in {ElapsedMs} ms -> {ResponseType} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.491 | talent-profiles-api | Request finished {Method} {Path} with {StatusCode} in {ElapsedMs} ms | b36ac471b926dd247931cdd07367ebcc
+21:34:53.491 | aggregator | {Service} responded in {ElapsedMs} ms ({Resource}: {Outcome}) | b36ac471b926dd247931cdd07367ebcc
+21:34:53.492 | aggregator | Application card {ApplicationId} built: {SourcesOk}/{SourcesTotal} sources ok, {WarningsCount} warnings | b36ac471b926dd247931cdd07367ebcc
+21:34:53.493 | aggregator | Request finished {Method} {Path} with {StatusCode} in {ElapsedMs} ms | b36ac471b926dd247931cdd07367ebcc
+21:34:53.493 | gateway | Received HTTP/{version} response {statusCode}. | b36ac471b926dd247931cdd07367ebcc
+21:34:53.493 | gateway | {Method} {Path} -> route {Route} (cluster {Cluster}): {StatusCode} in {ElapsedMs} ms, {ResponseBytes} bytes, client {ClientIp} | b36ac471b926dd247931cdd07367ebcc
+21:34:53.493 | gateway | Request finished {Method} {Path} with {StatusCode} in {ElapsedMs} ms | b36ac471b926dd247931cdd07367ebcc
+
+# Приклад повного запису (aggregator, відповідь сервісу):
+{"@t":"2026-11-28T21:34:53.4714577Z","@mt":"{Service} responded in {ElapsedMs} ms ({Resource}: {Outcome})","@tr":"b36ac471b926dd247931cdd07367ebcc","@sp":"d3d1c1964e0ef4ad","Service":"recruitment-api","ElapsedMs":6,"Resource":"application 1","Outcome":"ok","SourceContext":"Recruitment.Aggregator.Aggregation.RecruitmentAggregator","ActionId":"4f5151f6-dfc2-448f-a9cc-12547a5de2ad","ActionName":"Recruitment.Aggregator.Controllers.AggregatorController.GetApplicationCard (Recruitment.Aggregator)","RequestId":"0HNQDITDDTDOV:00000003","RequestPath":"/api/aggregator/applications/1/full","ConnectionId":"0HNQDITDDTDOV","UserId":"anonymous","CorrelationId":"lab05-demo-card-19412","ServiceName":"aggregator","Environment":"Development","MachineName":"DESKTOP-U3GORD0","ThreadId":14,"TraceId":"b36ac471b926dd247931cdd07367ebcc","SpanId":"d3d1c1964e0ef4ad"}
+
+# Приклад повного запису (gateway, рішення про маршрутизацію):
+{"@t":"2026-11-28T21:34:53.4603141Z","@mt":"Routing {Method} {Path} via route {RouteId} to cluster {ClusterId} at {Destination} (team {Team}, version {RouteVersion})","@tr":"b36ac471b926dd247931cdd07367ebcc","@sp":"0f7bcd15c93300f2","Method":"GET","Path":"/api/aggregator/applications/1/full","RouteId":"aggregator","ClusterId":"aggregator","Destination":"https://localhost:7290/","Team":"platform","RouteVersion":"v1","SourceContext":"Recruitment.ApiGateway.ProxyRoutingMiddleware","RequestId":"0HNQDITDTOUNT:00000001","RequestPath":"/api/aggregator/applications/1/full","ConnectionId":"0HNQDITDTOUNT","UserId":"anonymous","CorrelationId":"lab05-demo-card-19412","ServiceName":"gateway","Environment":"Development","MachineName":"DESKTOP-U3GORD0","ThreadId":9,"TraceId":"b36ac471b926dd247931cdd07367ebcc","SpanId":"0f7bcd15c93300f2"}
