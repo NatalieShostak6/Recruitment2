@@ -445,9 +445,9 @@ dotnet test tests/TalentProfiles.Tests      # потрібен запущени�
 | Вимога | Де |
 |---|---|
 | Git-репозиторій з чотирма проєктами; README зі схемою шарів та інструкцією запуску | https://github.com/NatalieShostak6/Recruitment2, гілка `lab-04`; §1, §2 |
-| Знімок Swagger | `https://localhost:7174/swagger` після запуску (§1.2 або §1.3): видно 15 операцій у двох групах `Resumes` / `InterviewNotes` |
-| Знімок документа в Compass | Compass → `mongodb://localhost:27017` → `talent_profiles` → `interviewNotes` (або `resumes`). Текстовий еквівалент — [docs/lab04/mongodb-documents.txt](docs/lab04/mongodb-documents.txt) |
-| Знімок `getIndexes()` | Compass → вкладка **Indexes**, або `mongosh` у Compass: `db.resumes.getIndexes()`. Текстовий еквівалент — [docs/lab04/mongodb-indexes.txt](docs/lab04/mongodb-indexes.txt) |
+| Swagger | [docs/lab04/swagger.json](docs/lab04/swagger.json) — документ OpenAPI, який віддає `/swagger/v1/swagger.json`: 15 операцій у групах `Resumes` / `InterviewNotes` (перелік — §8.1); інтерактивно — `https://localhost:7174/swagger` після запуску |
+| Документ у MongoDB | [docs/lab04/mongodb-documents.txt](docs/lab04/mongodb-documents.txt) — справжній вивід `mongosh`: документи `interviewNotes` і `resumes` у структурі Лаб. 01, без внутрішніх полів .NET |
+| Результат `getIndexes()` | [docs/lab04/mongodb-indexes.txt](docs/lab04/mongodb-indexes.txt) — справжній вивід `db.resumes.getIndexes()` і `db.interviewNotes.getIndexes()` для бази, яку сервіс створив сам |
 | Демонстрація: помилка валідації до обробника (за логами) | `bash scripts/demo-lab04.sh` і консоль API; приклад логу — [docs/lab04/validation-before-handler.log.txt](docs/lab04/validation-before-handler.log.txt) |
 | Демонстрація: конфлікт версій або дублікат (409) | той самий скрипт: PUT з застарілим If-Match → 409 `version_conflict`; перенесення нотатки на зайнятий раунд → 409 `duplicate_key` ([вивід](docs/lab04/demo-output.txt)) |
 
