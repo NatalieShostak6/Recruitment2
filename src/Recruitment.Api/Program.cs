@@ -2,14 +2,13 @@ using System.Diagnostics;
 using System.Reflection;
 using Recruitment.Api.Infrastructure;
 using Recruitment.Bll;
+using Recruitment.ServiceDefaults.Correlation;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Aspire: OpenTelemetry (логи/трейси/метрики в Dashboard), health checks, service discovery.
+// ServiceDefaults (Лаб. 05): Serilog (структуровані логи), OpenTelemetry (трейси/метрики/логи в Dashboard,
+// spans SQL-запитів Dapper/ADO.NET), health checks, service discovery, CorrelationId.
 builder.AddServiceDefaults();
-
-// Логування — вбудований ILogger; scope з CorrelationId потрапляє в консоль і OpenTelemetry.
-builder.Logging.AddSimpleConsole(options => options.IncludeScopes = true);
 
 // BLL (а через неї — DAL: DbSession/UnitOfWork/репозиторії як Scoped). Рядок підключення:
 // ConnectionStrings:HiringDb (appsettings.json) або змінна оточення ConnectionStrings__HiringDb.
