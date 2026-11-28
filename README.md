@@ -17,7 +17,7 @@
 6. [Частина 3. BLL, DTO, AutoMapper, Web API](#6-частина-3-bll-dto-automapper-web-api)
 7. [Частина 4. Сідінг, пагінація, валідація, помилки, Serilog, специфікації](#7-частина-4-сідінг-пагінація-валідація-помилки-serilog-специфікації)
 8. [Тести](#8-тести)
-9. [Що здається / знімки екрана](#9-що-здається--знімки-екрана)
+9. [Що здається](#9-що-здається)
 10. [Робота з Git](#10-робота-з-git)
 11. [Відповідність критеріям приймання](#11-відповідність-критеріям-приймання)
 12. [Відповіді на контрольні питання](#12-відповіді-на-контрольні-питання)
@@ -401,32 +401,17 @@ dotnet test tests/VacancyCatalog.Tests          # потрібен запуще�
 
 ---
 
-## 9. Що здається / знімки екрана
+## 9. Що здається
 
 | Вимога | Де |
 |---|---|
 | Посилання на репозиторій, README з інструкцією запуску й міграцій | https://github.com/NatalieShostak6/Recruitment2, гілка `lab-03`; розділи [1](#1-швидкий-старт) і [2](#2-міграції-ef-core) |
 | Папка Migrations з початковою міграцією й SQL-скрипт | [src/VacancyCatalog.Dal/Migrations](src/VacancyCatalog.Dal/Migrations), [InitialCreate.sql](src/VacancyCatalog.Dal/Migrations/Scripts/InitialCreate.sql) |
-| Фрагмент логу з SQL для eager і explicit loading | [docs/lab03/sql-log-eager-explicit.txt](docs/lab03/sql-log-eager-explicit.txt) + знімок нижче |
+| Swagger з ендпоінтами | `/swagger` після запуску (§1.2); перелік ендпоінтів — §6 |
+| Відповідь з пагінацією | приклад у §7.2 (`GET /api/vacancies?page=2&pageSize=5`: тіло й заголовки) |
+| Відповідь 400 з помилками валідації | приклад у §7.3 (`POST /api/vacancies` з порожнім `title`) |
+| Фрагмент логу з SQL для eager і explicit loading | [docs/lab03/sql-log-eager-explicit.txt](docs/lab03/sql-log-eager-explicit.txt) — справжній вивід консолі Serilog: 1 запит для eager, 2 — для explicit |
 | Демонстрація на занятті | `bash scripts/demo-lab03.sh` ([скрипт](scripts/demo-lab03.sh)): фільтрація й сортування, пагінація, 400, 404, повторне створення з тим самим slug → 409, бізнес-правила → 409 |
-
-**Знімки екрана** (файли в [docs/lab03](docs/lab03)):
-
-Swagger з ендпоінтами:
-
-![Swagger — ендпоінти](docs/lab03/swagger.png)
-
-Відповідь з пагінацією (`GET /api/vacancies?page=2&pageSize=5`):
-
-![Відповідь з пагінацією](docs/lab03/pagination.png)
-
-Відповідь 400 з помилками валідації (`POST /api/vacancies` з порожнім `title`):
-
-![400 — помилки валідації](docs/lab03/validation-400.png)
-
-Лог SQL-запитів: eager (1 запит) і explicit (2 запити):
-
-![Лог SQL — eager і explicit loading](docs/lab03/sql-log.png)
 
 ---
 
