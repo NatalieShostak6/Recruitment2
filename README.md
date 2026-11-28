@@ -55,6 +55,15 @@ dotnet run --project src/Recruitment.AppHost
 
 У Dashboard обидва ресурси мають бути в стані **Running**. Посилання **Swagger UI** у рядку `recruitment-api` відкриває документацію API (`https://localhost:7067/swagger`).
 
+**Знімки екрана.** Aspire Dashboard — ресурси `recruitment-api`, `sql`, `HiringDb` у стані Running:
+
+![Aspire Dashboard](docs/aspire%20dashboard.jpg)
+
+Swagger UI (`/swagger`):
+
+![Swagger — Applications](docs/swagger1.jpg)
+![Swagger — Candidates, Vacancies](docs/swagger2.jpg)
+
 Перший запуск довший: Docker завантажує образ `mcr.microsoft.com/mssql/server` (~1.5 ГБ). Дані контейнера живуть до зупинки AppHost — кожен запуск починається з чистого seed, що зручно для демонстрації.
 
 ### 1.3. Запуск без Aspire (наявна база з Лаб. 01)
