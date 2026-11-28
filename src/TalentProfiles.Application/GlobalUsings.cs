@@ -1,0 +1,10 @@
+global using AutoMapper;
+global using FluentValidation;
+global using MediatR;
+global using MongoDB.Bson;
+global using TalentProfiles.Application.Common.Exceptions;
+global using TalentProfiles.Application.Common.Messaging;
+global using TalentProfiles.Domain.Entities;
+global using TalentProfiles.Domain.Enums;
+global using TalentProfiles.Domain.Exceptions;
+global using TalentProfiles.Domain.ValueObjects;
