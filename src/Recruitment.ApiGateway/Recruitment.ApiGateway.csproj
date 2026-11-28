@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    API GATEWAY — єдина точка входу платформи (YARP). Маршрутизує /api/... до мікросервісів за ЛОГІЧНИМИ іменами
+    ресурсів Aspire (https+http://recruitment-api …), генерує CorrelationId, логує рішення про маршрутизацію,
+    тривалість, розмір відповіді й помилки недоступних сервісів. Бізнес-логіки не містить.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Recruitment.ServiceDefaults\Recruitment.ServiceDefaults.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Інтеграція YARP із service discovery Aspire: адреси кластерів — логічні імена сервісів. -->
+    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery.Yarp" Version="10.10.0" />
+    <PackageReference Include="Yarp.ReverseProxy" Version="2.3.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Recruitment.Platform.Tests" />
+  </ItemGroup>
+
+</Project>
