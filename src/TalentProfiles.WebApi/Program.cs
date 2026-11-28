@@ -3,25 +3,19 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
-using Serilog;
+using Recruitment.ServiceDefaults.Correlation;
 using TalentProfiles.Application;
 using TalentProfiles.Application.Common.Mappings;
 using TalentProfiles.Infrastructure;
 using TalentProfiles.Infrastructure.Persistence;
 using TalentProfiles.WebApi.ErrorHandling;
-using TalentProfiles.WebApi.Http;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ЛОГУВАННЯ — Serilog (конфігурація в розділі "Serilog" appsettings*.json). ServiceDefaults додає провайдер
-// OpenTelemetry (логи в Aspire Dashboard), writeToProviders: true пересилає йому події Serilog.
-builder.Logging.ClearProviders();
+// ServiceDefaults (Лаб. 05): Serilog з єдиними enrichers і sinks (власна конфігурація Serilog з Лаб. 04 перенесена
+// туди), OpenTelemetry (spans команд MongoDB — вбудована інструментація драйвера 3.x), health checks,
+// service discovery, CorrelationId.
 builder.AddServiceDefaults();
-builder.Services.AddSerilog((services, logger) => logger
-        .ReadFrom.Configuration(builder.Configuration)
-        .ReadFrom.Services(services)
-        .Enrich.FromLogContext(),
-    writeToProviders: true);
 
 // ШАРИ. Кожен шар реєструє себе сам; WebApi знає про Infrastructure лише заради цього виклику.
 builder.Services
@@ -91,10 +85,7 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
-app.UseMiddleware<CorrelationIdMiddleware>();
-app.UseSerilogRequestLogging(options =>
-    options.EnrichDiagnosticContext = (diagnostics, http) =>
-        diagnostics.Set("QueryString", http.Request.QueryString.Value));
+app.UseMiddleware<CorrelationIdMiddleware>(); // з ServiceDefaults; межі запиту логує він
 app.UseExceptionHandler();
 app.UseStatusCodePages(); // 404/405 без тіла теж повертаються як ProblemDetails
 
