@@ -1,0 +1,97 @@
+# Фрагмент консольного логу Serilog (Development, EF Core SQL-команди на рівні Information).
+# Запити: GET /api/vacancies/1 (eager), GET /api/companies/3?includeVacancies=true (explicit),
+#         GET /api/vacancies?page=2&pageSize=5 (пагінація в SQL). Другий стовпець — CorrelationId.
+
+[16:37:39 INF]  VacancyCatalog.Dal.Seeding.DatabaseInitializer
+      Seeding finished: 0 vacancies inserted, 8 already present
+
+[16:37:41 WRN] eager-demo LuckyPennySoftware.AutoMapper.License
+      You do not have a valid license key for the Lucky Penny software AutoMapper. This is allowed for development and testing scenarios. If you are running in production you are required to have a licensed version. Please visit https://luckypennysoftware.com to obtain a valid license.
+[16:37:41 INF] eager-demo Microsoft.EntityFrameworkCore.Database.Command
+      Executed DbCommand (13ms) [Parameters=[@id='1'], CommandType='Text', CommandTimeout='30']
+-- Eager loading: vacancy card
+
+SELECT [s0].[Id], [s0].[City], [s0].[CompanyId], [s0].[CreatedAt], [s0].[Currency], [s0].[DepartmentId], [s0].[Description], [s0].[EmploymentType], [s0].[IsDeleted], [s0].[IsOpen], [s0].[PublishedAt], [s0].[RowVersion], [s0].[SalaryMax], [s0].[SalaryMin], [s0].[SeniorityLevel], [s0].[Slug], [s0].[Title], [s0].[UpdatedAt], [s0].[WorkMode], [s0].[Id0], [s0].[CreatedAt0], [s0].[Industry], [s0].[IsDeleted0], [s0].[Name], [s0].[RowVersion0], [s0].[Slug0], [s0].[UpdatedAt0], [s0].[WebsiteUrl], [s0].[CompanyId0], [s0].[About], [s0].[CreatedAt1], [s0].[EmployeeCount], [s0].[FoundedYear], [s0].[LogoUrl], [s0].[RowVersion1], [s0].[UpdatedAt1], [s0].[Id1], [s0].[CompanyId1], [s0].[CostCenter], [s0].[CreatedAt2], [s0].[IsDeleted1], [s0].[Name0], [s0].[RowVersion2], [s0].[UpdatedAt2], [s1].[VacancyId], [s1].[SkillId], [s1].[AddedAt], [s1].[IsMandatory], [s1].[RequiredLevel], [s1].[Id], [s1].[Category], [s1].[CreatedAt], [s1].[Name]
+FROM (
+    SELECT TOP(1) [v].[Id], [v].[City], [v].[CompanyId], [v].[CreatedAt], [v].[Currency], [v].[DepartmentId], [v].[Description], [v].[EmploymentType], [v].[IsDeleted], [v].[IsOpen], [v].[PublishedAt], [v].[RowVersion], [v].[SalaryMax], [v].[SalaryMin], [v].[SeniorityLevel], [v].[Slug], [v].[Title], [v].[UpdatedAt], [v].[WorkMode], [c0].[Id] AS [Id0], [c0].[CreatedAt] AS [CreatedAt0], [c0].[Industry], [c0].[IsDeleted] AS [IsDeleted0], [c0].[Name], [c0].[RowVersion] AS [RowVersion0], [c0].[Slug] AS [Slug0], [c0].[UpdatedAt] AS [UpdatedAt0], [c0].[WebsiteUrl], [c1].[CompanyId] AS [CompanyId0], [c1].[About], [c1].[CreatedAt] AS [CreatedAt1], [c1].[EmployeeCount], [c1].[FoundedYear], [c1].[LogoUrl], [c1].[RowVersion] AS [RowVersion1], [c1].[UpdatedAt] AS [UpdatedAt1], [d0].[Id] AS [Id1], [d0].[CompanyId] AS [CompanyId1], [d0].[CostCenter], [d0].[CreatedAt] AS [CreatedAt2], [d0].[IsDeleted] AS [IsDeleted1], [d0].[Name] AS [Name0], [d0].[RowVersion] AS [RowVersion2], [d0].[UpdatedAt] AS [UpdatedAt2]
+    FROM [Vacancies] AS [v]
+    INNER JOIN (
+        SELECT [c].[Id], [c].[CreatedAt], [c].[Industry], [c].[IsDeleted], [c].[Name], [c].[RowVersion], [c].[Slug], [c].[UpdatedAt], [c].[WebsiteUrl]
+        FROM [Companies] AS [c]
+        WHERE [c].[IsDeleted] = CAST(0 AS bit)
+    ) AS [c0] ON [v].[CompanyId] = [c0].[Id]
+    LEFT JOIN [CompanyProfiles] AS [c1] ON [c0].[Id] = [c1].[CompanyId]
+    LEFT JOIN (
+        SELECT [d].[Id], [d].[CompanyId], [d].[CostCenter], [d].[CreatedAt], [d].[IsDeleted], [d].[Name], [d].[RowVersion], [d].[UpdatedAt]
+        FROM [Departments] AS [d]
+        WHERE [d].[IsDeleted] = CAST(0 AS bit)
+    ) AS [d0] ON [v].[DepartmentId] = [d0].[Id]
+    WHERE [v].[IsDeleted] = CAST(0 AS bit) AND [v].[Id] = @id
+) AS [s0]
+LEFT JOIN (
+    SELECT [v0].[VacancyId], [v0].[SkillId], [v0].[AddedAt], [v0].[IsMandatory], [v0].[RequiredLevel], [s].[Id], [s].[Category], [s].[CreatedAt], [s].[Name]
+    FROM [VacancySkills] AS [v0]
+    INNER JOIN [Skills] AS [s] ON [v0].[SkillId] = [s].[Id]
+) AS [s1] ON [s0].[Id] = [s1].[VacancyId]
+ORDER BY [s0].[Id], [s0].[Id0], [s0].[CompanyId0], [s0].[Id1], [s1].[VacancyId], [s1].[SkillId]
+[16:37:42 INF] eager-demo Serilog.AspNetCore.RequestLoggingMiddleware
+      HTTP GET /api/vacancies/1 responded 200 in 644.6587 ms
+[16:37:42 INF] explicit-demo Microsoft.EntityFrameworkCore.Database.Command
+      Executed DbCommand (6ms) [Parameters=[@id='3'], CommandType='Text', CommandTimeout='30']
+-- Explicit loading #1: company
+
+SELECT [s].[Id], [s].[CreatedAt], [s].[Industry], [s].[IsDeleted], [s].[Name], [s].[RowVersion], [s].[Slug], [s].[UpdatedAt], [s].[WebsiteUrl], [s].[CompanyId], [s].[About], [s].[CreatedAt0], [s].[EmployeeCount], [s].[FoundedYear], [s].[LogoUrl], [s].[RowVersion0], [s].[UpdatedAt0], [d0].[Id], [d0].[CompanyId], [d0].[CostCenter], [d0].[CreatedAt], [d0].[IsDeleted], [d0].[Name], [d0].[RowVersion], [d0].[UpdatedAt]
+FROM (
+    SELECT TOP(1) [c].[Id], [c].[CreatedAt], [c].[Industry], [c].[IsDeleted], [c].[Name], [c].[RowVersion], [c].[Slug], [c].[UpdatedAt], [c].[WebsiteUrl], [c0].[CompanyId], [c0].[About], [c0].[CreatedAt] AS [CreatedAt0], [c0].[EmployeeCount], [c0].[FoundedYear], [c0].[LogoUrl], [c0].[RowVersion] AS [RowVersion0], [c0].[UpdatedAt] AS [UpdatedAt0]
+    FROM [Companies] AS [c]
+    LEFT JOIN [CompanyProfiles] AS [c0] ON [c].[Id] = [c0].[CompanyId]
+    WHERE [c].[IsDeleted] = CAST(0 AS bit) AND [c].[Id] = @id
+) AS [s]
+LEFT JOIN (
+    SELECT [d].[Id], [d].[CompanyId], [d].[CostCenter], [d].[CreatedAt], [d].[IsDeleted], [d].[Name], [d].[RowVersion], [d].[UpdatedAt]
+    FROM [Departments] AS [d]
+    WHERE [d].[IsDeleted] = CAST(0 AS bit)
+) AS [d0] ON [s].[Id] = [d0].[CompanyId]
+ORDER BY [s].[Id], [s].[CompanyId]
+[16:37:42 INF] explicit-demo Microsoft.EntityFrameworkCore.Database.Command
+      Executed DbCommand (2ms) [Parameters=[@p='3'], CommandType='Text', CommandTimeout='30']
+-- Explicit loading #2: company vacancies
+
+SELECT [v].[Id], [v].[City], [v].[CompanyId], [v].[CreatedAt], [v].[Currency], [v].[DepartmentId], [v].[Description], [v].[EmploymentType], [v].[IsDeleted], [v].[IsOpen], [v].[PublishedAt], [v].[RowVersion], [v].[SalaryMax], [v].[SalaryMin], [v].[SeniorityLevel], [v].[Slug], [v].[Title], [v].[UpdatedAt], [v].[WorkMode], [d0].[Id], [d0].[CompanyId], [d0].[CostCenter], [d0].[CreatedAt], [d0].[IsDeleted], [d0].[Name], [d0].[RowVersion], [d0].[UpdatedAt]
+FROM [Vacancies] AS [v]
+LEFT JOIN (
+    SELECT [d].[Id], [d].[CompanyId], [d].[CostCenter], [d].[CreatedAt], [d].[IsDeleted], [d].[Name], [d].[RowVersion], [d].[UpdatedAt]
+    FROM [Departments] AS [d]
+    WHERE [d].[IsDeleted] = CAST(0 AS bit)
+) AS [d0] ON [v].[DepartmentId] = [d0].[Id]
+WHERE [v].[IsDeleted] = CAST(0 AS bit) AND [v].[CompanyId] = @p
+[16:37:42 INF] explicit-demo Serilog.AspNetCore.RequestLoggingMiddleware
+      HTTP GET /api/companies/3 responded 200 in 213.2605 ms
+[16:37:42 INF] paging-demo Microsoft.EntityFrameworkCore.Database.Command
+      Executed DbCommand (2ms) [Parameters=[], CommandType='Text', CommandTimeout='30']
+SELECT COUNT(*)
+FROM [Vacancies] AS [v]
+WHERE [v].[IsDeleted] = CAST(0 AS bit)
+[16:37:42 INF] paging-demo Microsoft.EntityFrameworkCore.Database.Command
+      Executed DbCommand (2ms) [Parameters=[@p='5'], CommandType='Text', CommandTimeout='30']
+SELECT [v0].[Id], [v0].[City], [v0].[CompanyId], [v0].[CreatedAt], [v0].[Currency], [v0].[DepartmentId], [v0].[Description], [v0].[EmploymentType], [v0].[IsDeleted], [v0].[IsOpen], [v0].[PublishedAt], [v0].[RowVersion], [v0].[SalaryMax], [v0].[SalaryMin], [v0].[SeniorityLevel], [v0].[Slug], [v0].[Title], [v0].[UpdatedAt], [v0].[WorkMode], [c0].[Id], [c0].[CreatedAt], [c0].[Industry], [c0].[IsDeleted], [c0].[Name], [c0].[RowVersion], [c0].[Slug], [c0].[UpdatedAt], [c0].[WebsiteUrl], [d0].[Id], [d0].[CompanyId], [d0].[CostCenter], [d0].[CreatedAt], [d0].[IsDeleted], [d0].[Name], [d0].[RowVersion], [d0].[UpdatedAt]
+FROM (
+    SELECT [v].[Id], [v].[City], [v].[CompanyId], [v].[CreatedAt], [v].[Currency], [v].[DepartmentId], [v].[Description], [v].[EmploymentType], [v].[IsDeleted], [v].[IsOpen], [v].[PublishedAt], [v].[RowVersion], [v].[SalaryMax], [v].[SalaryMin], [v].[SeniorityLevel], [v].[Slug], [v].[Title], [v].[UpdatedAt], [v].[WorkMode]
+    FROM [Vacancies] AS [v]
+    WHERE [v].[IsDeleted] = CAST(0 AS bit)
+    ORDER BY [v].[PublishedAt] DESC, [v].[Id] DESC
+    OFFSET @p ROWS FETCH NEXT @p ROWS ONLY
+) AS [v0]
+INNER JOIN (
+    SELECT [c].[Id], [c].[CreatedAt], [c].[Industry], [c].[IsDeleted], [c].[Name], [c].[RowVersion], [c].[Slug], [c].[UpdatedAt], [c].[WebsiteUrl]
+    FROM [Companies] AS [c]
+    WHERE [c].[IsDeleted] = CAST(0 AS bit)
+) AS [c0] ON [v0].[CompanyId] = [c0].[Id]
+LEFT JOIN (
+    SELECT [d].[Id], [d].[CompanyId], [d].[CostCenter], [d].[CreatedAt], [d].[IsDeleted], [d].[Name], [d].[RowVersion], [d].[UpdatedAt]
+    FROM [Departments] AS [d]
+    WHERE [d].[IsDeleted] = CAST(0 AS bit)
+) AS [d0] ON [v0].[DepartmentId] = [d0].[Id]
+ORDER BY [v0].[PublishedAt] DESC, [v0].[Id] DESC
+[16:37:42 INF] paging-demo Serilog.AspNetCore.RequestLoggingMiddleware
+      HTTP GET /api/vacancies responded 200 in 191.2647 ms
