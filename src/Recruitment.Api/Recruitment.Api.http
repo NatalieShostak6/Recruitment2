@@ -1,0 +1,77 @@
+# Запити до Recruitment API (VS Code REST Client / Visual Studio / JetBrains HTTP Client).
+# Адреса — з Aspire Dashboard (ресурс recruitment-api) або з launchSettings.json.
+@api = https://localhost:7067
+
+### Вакансії (ADO.NET-репозиторій)
+GET {{api}}/api/vacancies?onlyOpen=true
+
+### Заявка з історією й офером (Dapper multi-mapping)
+GET {{api}}/api/applications/1
+
+### Пошук (usp_Application_Search)
+GET {{api}}/api/applications?status=Rejected&page=1&pageSize=10
+
+### 404 — неіснуючий Id
+GET {{api}}/api/applications/999999
+
+### 201 + Location — кандидат зі спецсимволом в імені (параметризований SQL)
+POST {{api}}/api/candidates
+Content-Type: application/json
+
+{
+  "email": "sean.obrien@example.com",
+  "fullName": "Sean O'Brien",
+  "source": "LinkedIn",
+  "profile": { "headline": "Backend .NET", "expectedSalary": 3000, "currency": "EUR" }
+}
+
+### 409 — той самий email
+POST {{api}}/api/candidates
+Content-Type: application/json
+
+{ "email": "sean.obrien@example.com", "fullName": "Duplicate", "source": "Website" }
+
+### 400 — помилки валідації DTO
+POST {{api}}/api/candidates
+Content-Type: application/json
+
+{ "email": "not-an-email", "fullName": "X", "source": "Fax" }
+
+### 409 — недопустимий перехід статусу (заявка 4: Applied -> Interview)
+POST {{api}}/api/applications/4/status
+Content-Type: application/json
+
+{ "status": "Interview" }
+
+### ВІДКАТ: закрити вакансію 6, потім спробувати найняти за заявкою 6 -> 409, нічого не змінено
+PUT {{api}}/api/vacancies/6
+Content-Type: application/json
+
+{ "title": "Frontend Developer (React)", "companyName": "GreenCity Tech", "departmentName": "Web", "isOpen": false }
+
+###
+POST {{api}}/api/applications/6/hire
+Content-Type: application/json
+
+{ "note": "спроба найму на закриту вакансію" }
+
+### Перевірити: заявка 6 досі Offer, офер Sent
+GET {{api}}/api/applications/6
+
+### Відкрити вакансію і найняти -> 200 (Offers + Applications + StageHistory + Vacancies в одній транзакції)
+PUT {{api}}/api/vacancies/6
+Content-Type: application/json
+
+{ "title": "Frontend Developer (React)", "companyName": "GreenCity Tech", "departmentName": "Web", "isOpen": true }
+
+###
+POST {{api}}/api/applications/6/hire
+Content-Type: application/json
+
+{ "actor": "hr.director" }
+
+### Повторний найм -> 409 (Hired -> Hired недопустимий, 50002)
+POST {{api}}/api/applications/6/hire
+Content-Type: application/json
+
+{}

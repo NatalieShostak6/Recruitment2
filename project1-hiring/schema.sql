@@ -13,7 +13,7 @@ GO
 USE HiringDb;
 GO
 
-# 1. Candidates — кандидат. Коренева сутність агрегату «Кандидат».
+-- 1. Candidates — кандидат. Коренева сутність агрегату «Кандидат».
 IF OBJECT_ID(N'dbo.Candidates', N'U') IS NULL
 CREATE TABLE dbo.Candidates
 (
@@ -293,7 +293,7 @@ GO
 USE master;
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'hiring_app')
-    CREATE LOGIN hiring_app WITH PASSWORD = N'Hiring_App!2024', CHECK_POLICY = ON;
+    CREATE LOGIN hiring_app WITH PASSWORD = N'Recruit_Svc!2024', CHECK_POLICY = ON;
 GO
 
 USE HiringDb;

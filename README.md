@@ -1,469 +1,425 @@
-# Практичне заняття №1 — Проєктування та розробка баз даних для мікросервісної архітектури
+# Recruitment — Hiring API (Практичне заняття №2)
 
-**Предметна область:** рекрутингова платформа (найм персоналу)
-**Стек:** SQL Server 2022 (Docker) × 2 бази + MongoDB 7 (Docker) × 1 база
+**Тема:** ASP.NET. Тришарова архітектура на базі ADO.NET та Dapper.
+**Що це:** мікросервіс контексту **Hiring** (база `HiringDb` з Лаб. 01) як самостійна вертикаль — від бази до API:
+DAL на ADO.NET і Dapper → BLL з транзакціями через Unit of Work → Web API з коректними HTTP-статусами.
+Сервіс і SQL Server запускаються однією командою через .NET Aspire.
+
+> Документація Лаб. 01 (проєктування трьох баз, ERD, політика дублювання) — у [docs/lab01-databases.md](docs/lab01-databases.md).
 
 ---
 
-## 1. Опис предметної області та межі контекстів
+## Зміст
 
-### 1.1. Домен
+1. [Швидкий старт](#1-швидкий-старт)
+2. [Схема рішення](#2-схема-рішення)
+3. [Data Access Layer](#3-data-access-layer)
+4. [Business Logic Layer](#4-business-logic-layer)
+5. [Web API](#5-web-api)
+6. [Транзакційна операція «Найняти»](#6-транзакційна-операція-найняти)
+7. [Приклади запитів (curl)](#7-приклади-запитів-curl)
+8. [Тести](#8-тести)
+9. [Робота з Git](#9-робота-з-git)
+10. [Відповідність критеріям приймання](#10-відповідність-критеріям-приймання)
+11. [Відповіді на контрольні питання](#11-відповіді-на-контрольні-питання)
 
-Платформа для рекрутингових агенцій і HR-відділів. Компанії публікують вакансії з переліком потрібних навичок, кандидати подають на них заявки, а рекрутери проводять ці заявки через етапи відбору — від первинного скринінгу до офера й найму. Окремо система зберігає резюме кандидатів, нотатки інтерв'юерів і результати тестових завдань, структура яких суттєво різниться від кандидата до кандидата.
+---
 
-### 1.2. Три обмежені контексти (Bounded Contexts)
+## 1. Швидкий старт
 
-| № | Контекст | База даних | Технологія | Чому саме так |
-|---|---|---|---|---|
-| 1 | **Hiring** — процес найму | `HiringDb` (SQL Server) | ADO.NET & Dapper | Заявка — транзакційний процес зі строгою статусною машиною. Потрібні явні транзакції, блокування рядка й збережувані процедури, які відмовляють на недопустимому переході. |
-| 2 | **Vacancy Catalog** — довідник вакансій | `VacancyCatalogDb` (SQL Server) | EF Core (Code First) | Багато сутностей і всі типи зв'язків, довідникові дані, часта зміна структури → Fluent API, seed, міграції. |
-| 3 | **Talent Profiles** — профілі кандидатів | `talent_profiles` (MongoDB) | MongoDB-драйвер | Резюме, нотатки й тестові завдання мають динамічну структуру: у когось є публікації, у когось портфоліо, у когось лише три поля. Документна модель із піддокументами підходить природно. |
+### 1.1. Вимоги
 
-### 1.3. Розподіл сутностей (кожна належить рівно одному контексту)
-
-| Контекст | «Свої» сутності (власник даних) | Знає про чуже лише за Id |
+| Що | Версія | Перевірка |
 |---|---|---|
-| **Hiring** | `Candidates`, `CandidateProfiles`, `Applications`, `ApplicationStageHistory`, `Offers`, `ApplicationStatusTransitions` | `VacancyId` (+ локальна копія довідника `Vacancies`) |
-| **Vacancy Catalog** | `Companies`, `CompanyProfiles`, `Departments`, `Skills`, `Vacancies`, `VacancySkills` | — (нічого чужого не зберігає) |
-| **Talent Profiles** | `resumes`, `interviewNotes`, `assessments`, `talentPools` | `candidateId`, `applicationId` (Hiring), `vacancyId` (Catalog) |
+| .NET SDK | 10.0 (LTS) | `dotnet --list-sdks` |
+| Docker Desktop | будь-яка актуальна, запущений | `docker info` |
+| Довірений dev-сертифікат HTTPS | — | `dotnet dev-certs https --trust` (один раз; Windows покаже діалог підтвердження) |
 
-### 1.4. Схема взаємодії між базами
+Окремо встановлювати Aspire не потрібно: AppHost — звичайний .NET-проєкт із NuGet-пакетами `Aspire.Hosting.*` 17.0.
+
+### 1.2. Запуск однією командою (Aspire)
+
+```bash
+git clone https://github.com/NatalieShostak6/Recruitment2.git
+cd Recruitment2
+git checkout lab-02
+dotnet run --project src/Recruitment.AppHost
+```
+
+Що відбувається:
+
+1. Aspire піднімає контейнер **SQL Server** (`sql`) і створює базу **`HiringDb`**.
+2. Запускається **`recruitment-api`** — але лише після того, як база готова (`WaitFor`).
+3. API отримує рядок підключення як `ConnectionStrings__HiringDb` (ім'я ресурсу = ім'я рядка підключення, тому код API не змінюється) і змінну `Database__ApplyScripts=true` — порожню базу наповнюють скрипти Лаб. 01: `schema.sql` → `procedures.sql` → `seed.sql`.
+4. У консолі з'являється посилання на **Aspire Dashboard** (`https://localhost:17121/login?t=...`).
+
+У Dashboard обидва ресурси мають бути в стані **Running**. Посилання **Swagger UI** у рядку `recruitment-api` відкриває документацію API (`https://localhost:7067/swagger`).
+
+**Знімки екрана.** Aspire Dashboard — ресурси `recruitment-api`, `sql`, `HiringDb` у стані Running:
+
+![Aspire Dashboard](docs/aspire%20dashboard.jpg)
+
+Swagger UI (`/swagger`):
+
+![Swagger — Applications](docs/swagger1.jpg)
+![Swagger — Candidates, Vacancies](docs/swagger2.jpg)
+
+Перший запуск довший: Docker завантажує образ `mcr.microsoft.com/mssql/server` (~1.5 ГБ). Дані контейнера живуть до зупинки AppHost — кожен запуск починається з чистого seed, що зручно для демонстрації.
+
+### 1.3. Запуск без Aspire (наявна база з Лаб. 01)
+
+```bash
+docker compose up -d                      # SQL Server з Лаб. 01 (localhost,1433)
+# виконати project1-hiring/schema.sql, procedures.sql, seed.sql — див. docs/lab01-databases.md §6
+dotnet run --project src/Recruitment.Api --launch-profile https
+```
+
+Рядок підключення `HiringDb` винесено в [appsettings.json](src/Recruitment.Api/appsettings.json) (логін `hiring_app` з мінімальними правами з Лаб. 01). Його перевизначає змінна оточення:
+
+```bash
+# bash
+export ConnectionStrings__HiringDb="Server=localhost,1433;Database=HiringDb;User Id=hiring_app;Password=...;TrustServerCertificate=True"
+# PowerShell
+$env:ConnectionStrings__HiringDb = "Server=localhost,1433;Database=HiringDb;User Id=hiring_app;Password=...;TrustServerCertificate=True"
+```
+
+Саме цей механізм використовує Aspire.
+
+### 1.4. Ліцензійний ключ AutoMapper (необов'язково)
+
+AutoMapper 15+ потребує безкоштовного Community-ключа ([automapper.io](https://automapper.io)). Без ключа мапінг працює, але в лог пишеться повідомлення про відсутню ліцензію. Ключ не комітиться — він читається з конфігурації `AutoMapper:LicenseKey`:
+
+```bash
+dotnet user-secrets set "AutoMapper:LicenseKey" "<ключ>" --project src/Recruitment.Api
+```
+
+---
+
+## 2. Схема рішення
 
 ```mermaid
 flowchart LR
-    subgraph H["HiringDb · SQL Server"]
-        direction TB
-        A["Applications<br/>VacancyId, VacancyTitle, CompanyName"]
-        LV["Vacancies<br/>(локальна копія довідника)"]
-        C["Candidates"]
-        O["Offers"]
-        C --> A
-        LV --> A
-        A --> O
+    C["Клієнт<br/>Swagger / curl"] -->|HTTP + JSON| API
+    subgraph API["Recruitment.Api"]
+        CT["Controllers"]
+        EH["DomainExceptionHandler<br/>→ ProblemDetails"]
     end
-
-    subgraph V["VacancyCatalogDb · SQL Server"]
-        direction TB
-        VC["Vacancies"]
-        CO["Companies"]
-        SK["Skills"]
-        CO --> VC
-        VC --- SK
+    subgraph BLL["Recruitment.Bll"]
+        S["Services"]
+        D["DTO + DataAnnotations"]
+        M["AutoMapper profiles"]
     end
-
-    subgraph M["talent_profiles · MongoDB"]
-        direction TB
-        R["resumes<br/>candidateId, candidateFullName"]
-        IN["interviewNotes<br/>applicationId, vacancyTitle"]
-        R --> IN
+    subgraph DAL["Recruitment.Dal"]
+        U["UnitOfWork + DbSession"]
+        R1["VacancyRepository<br/>ADO.NET"]
+        R2["Candidate / Application / Offer<br/>Dapper"]
     end
+    DOM["Recruitment.Domain<br/>моделі, винятки"]
+    DB[("SQL Server<br/>HiringDb")]
 
-    A -. "VacancyId, без FK" .-> VC
-    LV -. "події VacancyUpdated" .-> VC
-    IN -. "vacancyId, без FK" .-> VC
-    R  -. "candidateId, без FK" .-> C
-    IN -. "applicationId, без FK" .-> A
+    CT -->|DTO| S
+    S -->|моделі| U
+    U --> R1 & R2
+    R1 & R2 -->|SQL, параметри| DB
+    BLL -.-> DOM
+    DAL -.-> DOM
+    API -.-> DOM
 ```
 
-Суцільні стрілки — звичайні `FOREIGN KEY` **усередині однієї бази**. Пунктир — **логічне посилання за ідентифікатором між базами**, без будь-яких FK; цілісність такого посилання за потреби перевіряє прикладний код.
+Залежності йдуть в один бік: **Api → Bll → Dal**, спільні моделі й винятки — у **Domain**. API не посилається на DAL: архітектурний тест перевіряє, що в збірці `Recruitment.Api` немає посилань на `Recruitment.Dal`, `Microsoft.Data.SqlClient` і `Dapper`.
+
+| Проєкт | Призначення |
+|---|---|
+| [Recruitment.Api](src/Recruitment.Api) | контролери, глобальний обробник винятків, middleware кореляції, Swagger, налаштування хосту |
+| [Recruitment.Bll](src/Recruitment.Bll) | сервіси, DTO, профілі AutoMapper, реєстрація в DI |
+| [Recruitment.Dal](src/Recruitment.Dal) | `IGenericRepository<T>`, репозиторії ADO.NET і Dapper, `UnitOfWork`, трансляція `SqlException`, ініціалізація бази |
+| [Recruitment.Domain](src/Recruitment.Domain) | моделі за таблицями Лаб. 01, константи статусів, доменні винятки |
+| [Recruitment.AppHost](src/Recruitment.AppHost) | .NET Aspire: SQL Server + база + API однією командою |
+| [Recruitment.ServiceDefaults](src/Recruitment.ServiceDefaults) | OpenTelemetry, health checks (`/health`, `/alive`) для Aspire Dashboard |
+| [Recruitment.Tests](tests/Recruitment.Tests) | unit-, API- та інтеграційні тести |
+
+Предметна область замість «Замовлень» з методички:
+
+| Методичка | Цей проєкт |
+|---|---|
+| Customers | `Candidates` (+ `CandidateProfiles`, 1:1) |
+| Products | `Vacancies` — локальна копія довідника вакансій |
+| Orders | `Applications` — заявки (+ `ApplicationStageHistory`, `Offers`) |
+| OrderItem.ProductName/UnitPrice — знімок | `Applications.VacancyTitle/CompanyName` — знімок на момент подання |
+| `usp_ConfirmOrder` | `usp_Application_ChangeStatus`, `usp_Offer_Create`, `usp_Application_Search` |
+| «Підтвердити замовлення» | **«Найняти кандидата»** (`POST /api/applications/{id}/hire`) |
 
 ---
 
-## 2. Агрегати й межі даних
+## 3. Data Access Layer
 
-| Контекст | Агрегат | Корінь | Що входить | Життєвий цикл |
-|---|---|---|---|---|
-| Hiring | Кандидат | `Candidates` | `CandidateProfiles` | Профіль не існує без кандидата, змінюється лише разом із ним (`ON DELETE CASCADE`). |
-| Hiring | Заявка | `Applications` | `ApplicationStageHistory`, `Offers` | Історія етапів і офер не існують без заявки й змінюються лише через неї — усі зміни проходять через процедури. |
-| Vacancy Catalog | Компанія | `Companies` | `CompanyProfiles`, `Departments` | Профіль і відділи живуть разом із компанією. |
-| Vacancy Catalog | Вакансія | `Vacancies` | `VacancySkills` | Вимоги до навичок змінюються лише через вакансію. Видалення вакансії каскадно знімає її вимоги, але **не** чіпає довідник `Skills`. |
-| Talent Profiles | Резюме | `resumes` | вбудовані `contact`, `experience[]`, `education[]`, `skills[]` | Завжди читаються разом із резюме → embedding. |
-| Talent Profiles | Нотатка інтерв'ю | `interviewNotes` | вбудовані `interviewer`, `scores`, `comments[]` | Коментарі короткі й обмежені за кількістю → embedding. |
-| Talent Profiles | Пул талантів | `talentPools` | масив `resumeIds[]` | Може містити тисячі резюме, резюме живуть власним життям → referencing. |
+### 3.1. Репозиторії
 
----
+| Репозиторій | Технологія | Специфічні запити |
+|---|---|---|
+| [`IGenericRepository<T>`](src/Recruitment.Dal/Repositories/Interfaces/IGenericRepository.cs) | — | спільний CRUD: `GetByIdAsync`, `GetAllAsync`, `AddAsync`, `DeleteAsync` |
+| [`BaseDapperRepository<T>`](src/Recruitment.Dal/Repositories/Dapper/BaseDapperRepository.cs) | Dapper | реалізація спільного CRUD + обгортки `QueryAsync/ExecuteAsync` з поточною транзакцією та `CancellationToken` |
+| [`VacancyRepository`](src/Recruitment.Dal/Repositories/AdoNet/VacancyRepository.cs) | **чистий ADO.NET** | `SqlCommand`, типізовані `SqlParameter`, `SqlDataReader`, ручний мапінг; `GetByIdForUpdateAsync` з `UPDLOCK`; **свідомо не успадковує** Generic Repository |
+| [`CandidateRepository`](src/Recruitment.Dal/Repositories/Dapper/CandidateRepository.cs) | Dapper | JOIN + multi-mapping «кандидат + профіль»; оптимістичне оновлення за `ROWVERSION` |
+| [`ApplicationRepository`](src/Recruitment.Dal/Repositories/Dapper/ApplicationRepository.cs) | Dapper | multi-mapping трьох типів **одним запитом** (заявка + історія + офер, `splitOn: "Id,ApplicationId"`); `usp_Application_ChangeStatus` і `usp_Application_Search` з `CommandType.StoredProcedure` |
+| [`OfferRepository`](src/Recruitment.Dal/Repositories/Dapper/OfferRepository.cs) | Dapper | `usp_Offer_Create` з `CommandType.StoredProcedure`; ключ — `ApplicationId` |
 
-## 3. Таблиця політики дублювання даних
+Усі методи асинхронні й повертають моделі (`Candidate`, `JobApplication`...), а не `SqlDataReader`/`DataTable`.
 
-Мінімум один рядок на кожну пару контекстів, що взаємодіють.
+**Параметризація (OWASP).** Усі значення передаються лише параметрами (`@Id`, `@Email`, `DynamicParameters`, `SqlParameter`). У текст SQL підставляються тільки константи коду (імена таблиць/колонок у `BaseDapperRepository`). Перевірка — інтеграційний тест: `Sean O'Brien` і рядок `x'); DROP TABLE dbo.Candidates; --` зберігаються як звичайні дані.
 
-| Поле | Де зберігається | Джерело (власник даних) | Політика узгодженості |
+### 3.2. Unit of Work
+
+* [`DbSession`](src/Recruitment.Dal/Infrastructure/DbSession.cs) — **одне з'єднання на scope** (HTTP-запит) і поточна транзакція. Репозиторії отримують сесію, а не рядок підключення.
+* [`UnitOfWork`](src/Recruitment.Dal/UnitOfWork.cs) відкриває транзакцію з обраним `IsolationLevel` і кладе її в сесію — тому транзакція автоматично **спільна для ADO.NET- і Dapper-репозиторіїв**.
+* `ExecuteInTransactionAsync(...)` гарантує **Commit або Rollback**: Commit, якщо дія завершилась успішно, інакше Rollback і повторний `throw`. `DisposeAsync` відкочує незавершену транзакцію. Якщо SQL Server уже сам відкотив транзакцію (`XACT_ABORT ON` у процедурах), повторний Rollback не маскує первинну помилку.
+* Реєстрація в DI: `DbSession`, репозиторії й `IUnitOfWork` — **Scoped** ([DependencyInjection.cs](src/Recruitment.Dal/DependencyInjection.cs)).
+
+### 3.3. Рівень ізоляції
+
+Обрано **READ COMMITTED** (рівень за замовчуванням SQL Server) + точкові блокування.
+
+| Рівень | Аномалії, яких уникає | Ціна |
+|---|---|---|
+| READ UNCOMMITTED | — | брудне читання; неприйнятно для грошей і статусів |
+| **READ COMMITTED** ✔ | брудне читання | неповторюване читання й фантоми можливі → закриваємо точковими `UPDLOCK` |
+| REPEATABLE READ | + неповторюване читання | S-блокування всіх прочитаних рядків до кінця транзакції |
+| SERIALIZABLE | + фантоми | діапазонні блокування, найбільше очікувань і взаємоблокувань |
+
+**Компроміс «менше аномалій ↔ більше блокувань».** Вищі рівні ізоляції блокують *усе прочитане*. Для операції «Найняти» це шкідливо: два паралельні найми на одну вакансію при REPEATABLE READ утримували б кожен «свою» заявку і чекали на чужу — взаємоблокування (deadlock 1205). Тому цілісність забезпечено інакше:
+
+* **песимістично** — `UPDLOCK` на рядку вакансії першим кроком (`GetByIdForUpdateAsync`) серіалізує всі операції над вакансією; процедури Лаб. 01 так само беруть `UPDLOCK` на заявці;
+* **атомарним «перевір-і-зміни»** — `UPDATE ... WHERE IsOpen = 1` і перевірка кількості змінених рядків;
+* **оптимістично** — `ROWVERSION` для редагування кандидата (`PUT /api/candidates/{id}` з застарілим `rowVersion` → 409).
+
+### 3.4. SqlException → доменні винятки
+
+[`SqlErrorTranslator`](src/Recruitment.Dal/Infrastructure/SqlErrorTranslator.cs) перетворює помилки SQL Server на доменні винятки, тож BLL і API нічого не знають про `SqlException`:
+
+| Код SQL Server | Джерело | Доменний виняток | HTTP |
 |---|---|---|---|
-| `Applications.VacancyTitle`, `Applications.CompanyName` | HiringDb (SQL) | `Vacancies` (VacancyCatalogDb) | **Знімок** на момент подання заявки — не оновлюється ніколи. Історія найму має показувати назву, на яку кандидат реально подавався. |
-| `Vacancies.Title`, `CompanyName`, `DepartmentName`, `IsOpen` (локальна копія довідника) | HiringDb (SQL) | `Vacancies` (VacancyCatalogDb) | **Копія для читання** — оновлюється подіями `VacancyPublished` / `VacancyUpdated` / `VacancyClosed` (механізм — Лаб. 08). Колонка `SyncedAt` фіксує момент останньої синхронізації. |
-| `resumes.candidateFullName`, `resumes.candidateEmail` | MongoDB | `Candidates` (HiringDb) | **Копія для читання** — оновлюється подією `CandidateUpdated`. Потрібна, щоб показати список резюме без синхронного виклику сервісу Hiring. |
-| `interviewNotes.vacancyTitle` | MongoDB | `Vacancies` (VacancyCatalogDb) | **Копія для читання** — оновлюється подією `VacancyUpdated`. Дозволяє будувати аналітику по вакансіях цілком усередині MongoDB. |
-| `assessments.candidateId`, `assessments.vacancyId` | MongoDB | `Candidates` (HiringDb), `Vacancies` (VacancyCatalogDb) | Лише **ідентифікатор**, жодних дубльованих атрибутів. Жодного FK. |
-| `interviewNotes.applicationId` | MongoDB | `Applications` (HiringDb) | Лише **ідентифікатор**. Коректність посилання перевіряє прикладний код. |
+| 50001, 50014, 50011 | `THROW` у процедурах (не знайдено) | `NotFoundException` | 404 |
+| 50002, 50003, 50004, 50005, 50012, 50013 | `THROW` у процедурах (бізнес-правило) | `BusinessConflictException` | 409 |
+| 2601, 2627 | порушення UNIQUE / PK | `BusinessConflictException` | 409 |
+| 547 | порушення FK / CHECK | `BusinessConflictException` | 409 |
+| інші | мережа, таймаут... | не транслюється | 500 |
 
-**Dual write відсутній:** кожне дубльоване поле має рівно одного власника, інші сервіси його тільки читають. Жодне поле не редагується незалежно у двох базах.
+Логи пишуться з кореляційним ідентифікатором і номером помилки, без рядка підключення й значень параметрів.
 
----
+### 3.5. Ініціалізація бази
 
-## 4. ERD
+[`DatabaseInitializer`](src/Recruitment.Dal/Initialization/DatabaseInitializer.cs) (вмикається `Database:ApplyScripts=true`) виконує скрипти Лаб. 01, розбиваючи їх на пакети за рядками `GO`, як це робить `sqlcmd`. Скрипти не дублюються: `Recruitment.Dal.csproj` копіює їх у вихідну теку з `project1-hiring/`.
 
-Повні джерела діаграм — у папці `erd/` у форматі **DBML**. Щоб отримати картинку: відкрити <https://dbdiagram.io> → *New Diagram* → вставити вміст `.dbml`-файлу → *Export* → PNG (або *Share* для посилання).
-
-### 4.1. Проєкт №1 — HiringDb
-
-```mermaid
-erDiagram
-    CANDIDATES ||--|| CANDIDATE_PROFILES : "1:1 — PK = FK"
-    CANDIDATES ||--o{ APPLICATIONS : "1:N"
-    VACANCIES  ||--o{ APPLICATIONS : "1:N"
-    APPLICATIONS ||--o{ APPLICATION_STAGE_HISTORY : "1:N"
-    APPLICATIONS ||--o| OFFERS : "1:1 — PK = FK"
-
-    CANDIDATES {
-        bigint Id PK
-        nvarchar Email UK "filtered unique"
-        nvarchar FullName
-        nvarchar Source "CHECK"
-        bit IsDeleted "soft delete"
-        rowversion RowVersion
-    }
-    CANDIDATE_PROFILES {
-        bigint CandidateId PK "FK = PK"
-        nvarchar Headline
-        decimal ExpectedSalary "CHECK gt 0"
-        bit ReadyToRelocate
-    }
-    VACANCIES {
-        bigint Id PK "без IDENTITY — Id з VacancyCatalogDb"
-        nvarchar Title "копія, оновлюється подіями"
-        nvarchar CompanyName
-        bit IsOpen
-        datetime2 SyncedAt
-    }
-    APPLICATIONS {
-        bigint Id PK
-        bigint CandidateId FK
-        bigint VacancyId FK
-        nvarchar VacancyTitle "ЗНІМОК"
-        nvarchar CompanyName "ЗНІМОК"
-        nvarchar Status "CHECK + статусна машина"
-        tinyint Score "CHECK 1..10"
-        datetime2 AppliedAt
-        rowversion RowVersion
-    }
-    APPLICATION_STAGE_HISTORY {
-        bigint Id PK
-        bigint ApplicationId FK
-        nvarchar FromStatus
-        nvarchar ToStatus
-        datetime2 ChangedAt
-        nvarchar ChangedBy
-    }
-    OFFERS {
-        bigint ApplicationId PK "FK = PK"
-        decimal Salary "CHECK gt 0"
-        date StartDate
-        nvarchar Status "CHECK"
-    }
-```
-
-Таблиця `APPLICATIONS` одночасно є **проміжною таблицею зв'язку M:N** між `CANDIDATES` і `VACANCIES` — має два зовнішні ключі та власні поля (`Status`, `Score`, `AppliedAt`, знімки).
-
-Окремо існує таблиця-довідник `ApplicationStatusTransitions (FromStatus, ToStatus)` — статусна машина, винесена в дані.
-
-### 4.2. Статусна машина заявки
-
-```mermaid
-stateDiagram-v2
-    [*] --> Applied
-    Applied --> Screening
-    Screening --> Interview
-    Interview --> Offer : usp_Offer_Create
-    Offer --> Hired : лише за Offers.Status = Accepted
-    Applied --> Rejected
-    Screening --> Rejected
-    Interview --> Rejected
-    Offer --> Rejected
-    Applied --> Withdrawn
-    Screening --> Withdrawn
-    Interview --> Withdrawn
-    Offer --> Withdrawn
-    Hired --> [*]
-    Rejected --> [*]
-    Withdrawn --> [*]
-```
-
-### 4.3. Проєкт №2 — VacancyCatalogDb
-
-```mermaid
-erDiagram
-    COMPANIES ||--|| COMPANY_PROFILES : "1:1 — PK = FK"
-    COMPANIES ||--o{ DEPARTMENTS : "1:N"
-    COMPANIES ||--o{ VACANCIES : "1:N"
-    DEPARTMENTS ||--o{ VACANCIES : "1:N"
-    VACANCIES ||--o{ VACANCY_SKILLS : "M:N"
-    SKILLS ||--o{ VACANCY_SKILLS : "M:N"
-
-    COMPANIES {
-        bigint Id PK
-        nvarchar Name
-        nvarchar Slug UK "filtered unique"
-        nvarchar Industry
-        bit IsDeleted
-        rowversion RowVersion
-    }
-    COMPANY_PROFILES {
-        bigint CompanyId PK "FK = PK"
-        nvarchar About
-        smallint FoundedYear "CHECK"
-        int EmployeeCount "CHECK gt 0"
-    }
-    DEPARTMENTS {
-        bigint Id PK
-        bigint CompanyId FK
-        nvarchar Name
-        nvarchar CostCenter
-    }
-    SKILLS {
-        bigint Id PK
-        nvarchar Name UK
-        nvarchar Category "CHECK"
-    }
-    VACANCIES {
-        bigint Id PK
-        bigint CompanyId FK
-        bigint DepartmentId FK
-        nvarchar Title
-        nvarchar Slug UK
-        nvarchar SeniorityLevel "CHECK"
-        nvarchar WorkMode "CHECK"
-        decimal SalaryMin "CHECK gt 0"
-        decimal SalaryMax "CHECK Min le Max"
-        bit IsOpen
-        datetime2 PublishedAt
-        rowversion RowVersion
-    }
-    VACANCY_SKILLS {
-        bigint VacancyId PK "FK"
-        bigint SkillId PK "FK"
-        nvarchar RequiredLevel "власне поле зв'язку"
-        bit IsMandatory "власне поле зв'язку"
-        datetime2 AddedAt "власне поле зв'язку"
-    }
-```
+Щоб скрипти виконувались автоматично, у Лаб. 02 у них виправлено три речі (окремі коміти):
+* `schema.sql`: `# 1. Candidates` — `#` не є коментарем у T-SQL;
+* `schema.sql`: пароль логіна `hiring_app` містив ім'я логіна, і SQL Server відхиляв його (`CHECK_POLICY = ON`, помилка 33064) → новий пароль `Recruit_Svc!2024`;
+* `seed.sql`: ручні перевірки, які навмисно викликають помилки процедур, винесено в `checks.sql`.
 
 ---
 
-## 5. Обґрунтування проєктних рішень
+## 4. Business Logic Layer
 
-### 5.1. Вибір первинних ключів
+* **DTO** для кожного API-контракту ([Dtos](src/Recruitment.Bll/Dtos)): окремі для відповіді (`CandidateDto`, `ApplicationDetailsDto`...) і для запитів (`CreateCandidateDto`, `ChangeStatusDto`, `HireDto`...).
+* **AutoMapper** ([MappingProfiles.cs](src/Recruitment.Bll/Mapping/MappingProfiles.cs)): моделі → DTO; DTO запитів → моделі з `MemberList.Source` (кожне поле запиту має кудись потрапити). Тест `AssertConfigurationIsValid()` проходить.
+* **Валідація на двох рівнях:**
+  1. **DataAnnotations** на DTO (`[Required]`, `[StringLength]`, `[Range]`, `[AllowedValues]`, `[RegularExpression]` для email, узгоджений із `CHECK` у БД) — `[ApiController]` відхиляє запит із 400 ще до сервісу;
+  2. **правила з даними з БД** — у сервісах: кандидат і вакансія існують, вакансія відкрита, немає дубля заявки, email унікальний, дата старту офера не в минулому, немає активних заявок перед видаленням.
+* **Сервіси** ([Services](src/Recruitment.Bll/Services)) працюють лише через `IUnitOfWork` і кидають `NotFoundException`, `BusinessConflictException`, `ValidationException`.
+* **Знімок даних** (політика Лаб. 01): при поданні заявки назва вакансії й компанії копіюються з `Vacancies` у `Applications.VacancyTitle/CompanyName`.
 
-Скрізь використано **`BIGINT IDENTITY(1,1)`**, а не GUID. Обґрунтування: ідентифікатори генеруються в одному місці — самою базою конкретного сервісу; вставка послідовна, тому кластеризований індекс не фрагментується; ключ займає 8 байт замість 16, що важливо, бо він повторюється в кожному некластеризованому індексі.
+Операції, що змінюють кілька таблиць в одній транзакції:
 
-Виняток, де GUID був би доречнішим: якби Id генерувалися на клієнті або в кількох вузлах одночасно (офлайн-режим, мультимастер-реплікація, злиття баз) — тоді послідовність втрачає сенс, а ризик колізії стає визначальним.
-
-`HiringDb.dbo.Vacancies.Id` навмисно **без `IDENTITY`**: це локальна копія довідника, її ідентифікатори приходять ззовні, з бази Каталогу.
-
-### 5.2. Каскади — усвідомлено
-
-| Зв'язок | Поведінка | Чому |
-|---|---|---|
-| `Candidates → CandidateProfiles` | CASCADE | Профіль не має сенсу без кандидата. |
-| `Applications → ApplicationStageHistory` | CASCADE | Історія належить заявці. |
-| `Applications → Offers` | CASCADE | Офер належить заявці. |
-| `Candidates → Applications` | NO ACTION | Кандидата з історією заявок не можна «тихо» знести разом із нею. |
-| `Companies → Vacancies` | NO ACTION | Видалення компанії не повинно знищити вакансії, на які вже подалися люди (заодно уникаємо помилки *multiple cascade paths*). |
-| `Skills → VacancySkills` | NO ACTION | Довідник навичок не має зникати разом із вакансією. |
-
-### 5.3. Аудит, м'яке видалення, конкурентність
-
-Усі змінювані таблиці мають `CreatedAt`, `CreatedBy`, `UpdatedAt`, `UpdatedBy`, `IsDeleted` та `RowVersion` (`ROWVERSION`).
-
-`RowVersion` потрібен там, де один рядок можуть паралельно редагувати двоє: заявку одночасно відкривають рекрутер і HR-директор. Оптимістична конкурентність не блокує читання, але не дає другому користувачеві «тихо» затерти зміни першого — `UPDATE ... WHERE Id = @id AND RowVersion = @originalRowVersion` оновить 0 рядків, і застосунок покаже конфлікт. У Лаб. 03 EF Core використає це поле автоматично через `IsRowVersion()`.
-
-`IsDeleted` ламає звичайний `UNIQUE`, тому всі унікальні обмеження реалізовано **фільтрованими унікальними індексами** з предикатом `WHERE IsDeleted = 0`.
+| Операція | Таблиці |
+|---|---|
+| Створити кандидата | `Candidates` + `CandidateProfiles` |
+| Подати заявку | `Applications` + `ApplicationStageHistory` (зі знімком із `Vacancies`) |
+| Створити офер (`usp_Offer_Create`) | `Offers` + `Applications` + `ApplicationStageHistory` |
+| **Найняти** | `Offers` + `Applications` + `ApplicationStageHistory` + `Vacancies` |
 
 ---
 
-## 6. Розгортання з нуля
+## 5. Web API
 
-### 6.1. Передумови
+Маршрути задані атрибутами, усі дії асинхронні, `CancellationToken` передається до DAL. Контролери не містять SQL, бізнес-правил і `try/catch`.
 
-* **Docker Desktop** (на Windows — з увімкненим WSL2)
-* **VS Code** + розширення `SQL Server (mssql)` та `MongoDB for VS Code`
+| Метод і маршрут | Опис | Успіх | Помилки |
+|---|---|---|---|
+| `GET /api/candidates` | усі кандидати | 200 | |
+| `GET /api/candidates/{id:long}` | кандидат із профілем | 200 | 404 |
+| `POST /api/candidates` | створити (кандидат + профіль) | 201 + Location | 400, 409 |
+| `PUT /api/candidates/{id:long}` | оновити з `rowVersion` | 200 | 400, 404, 409 |
+| `DELETE /api/candidates/{id:long}` | м'яке видалення | 204 | 404, 409 |
+| `GET /api/vacancies?onlyOpen=` | вакансії (ADO.NET) | 200 | |
+| `GET /api/vacancies/{id:long}` | вакансія | 200 | 404 |
+| `POST /api/vacancies` | додати з Id каталогу | 201 + Location | 400, 409 |
+| `PUT /api/vacancies/{id:long}` | оновити / відкрити / закрити | 200 | 400, 404 |
+| `DELETE /api/vacancies/{id:long}` | м'яке видалення | 204 | 404, 409 |
+| `GET /api/applications?vacancyId=&status=&search=&page=&pageSize=` | пошук (`usp_Application_Search`) | 200 | 400 |
+| `GET /api/applications/{id:long}` | заявка + історія + офер | 200 | 404 |
+| `POST /api/applications` | подати заявку | 201 + Location | 400, 409 |
+| `PUT /api/applications/{id:long}` | оцінка рекрутера | 200 | 400, 404, 409 |
+| `DELETE /api/applications/{id:long}` | м'яке видалення | 204 | 404 |
+| `POST /api/applications/{id:long}/status` | перехід статусу (`usp_Application_ChangeStatus`) | 204 | 400, 404, 409 |
+| `POST /api/applications/{id:long}/offer` | офер (`usp_Offer_Create`) | 201 + Location | 400, 404, 409 |
+| `POST /api/applications/{id:long}/hire` | **найняти** (транзакція) | 200 | 404, 409 |
 
-Нічого іншого встановлювати не треба: ані SQL Server, ані MongoDB, ані SSMS, ані `mongosh`. .NET SDK у цій роботі не потрібен.
+**Помилки** перетворює один глобальний обробник [`DomainExceptionHandler`](src/Recruitment.Api/Infrastructure/DomainExceptionHandler.cs) (`IExceptionHandler` + `AddProblemDetails`). Кожна відповідь з помилкою — `application/problem+json` з `traceId` і `correlationId` (заголовок `X-Correlation-ID` повертається в кожній відповіді). Для 500 внутрішні подробиці не розкриваються.
 
-### 6.2. Крок 1 — підняти контейнери
+```json
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+  "title": "Business rule violation.",
+  "status": 409,
+  "detail": "Transition \"Hired\" -> \"Hired\" is not allowed",
+  "instance": "POST /api/applications/6/hire",
+  "errorCode": "50002",
+  "traceId": "00-aab26261c0a37d8b0472c8ff07ea16b7-dee34f6a71e26379-01",
+  "correlationId": "aab26261c0a37d8b0472c8ff07ea16b7"
+}
+```
+
+**Swagger** (Swashbuckle) — `/swagger`, з XML-коментарями з API і BLL та описом усіх кодів відповіді.
+
+---
+
+## 6. Транзакційна операція «Найняти»
+
+`POST /api/applications/{id}/hire` ([ApplicationService.HireAsync](src/Recruitment.Bll/Services/ApplicationService.cs)) — **або всі зміни, або жодної**:
+
+```mermaid
+sequenceDiagram
+    participant S as ApplicationService
+    participant U as UnitOfWork
+    participant A as ApplicationRepository (Dapper)
+    participant V as VacancyRepository (ADO.NET)
+    participant O as OfferRepository (Dapper)
+    participant DB as SQL Server
+    S->>U: BeginTransaction(ReadCommitted)
+    S->>A: GetById(id)
+    S->>V: GetByIdForUpdate(vacancyId)
+    V->>DB: SELECT ... WITH (UPDLOCK)
+    S->>O: GetById(id) — офер Sent?
+    S->>O: UpdateStatus(Accepted)
+    O->>DB: UPDATE Offers
+    S->>A: ChangeStatus(Hired)
+    A->>DB: EXEC usp_Application_ChangeStatus (UPDATE Applications + INSERT History)
+    S->>V: Close(vacancyId)
+    V->>DB: UPDATE Vacancies ... WHERE IsOpen = 1
+    S->>A: інші активні заявки → Rejected
+    alt усе успішно
+        S->>U: Commit
+    else будь-який крок упав
+        S->>U: Rollback — без часткових змін
+    end
+```
+
+| Ситуація | Результат |
+|---|---|
+| офер `Sent`, вакансія відкрита | **200**: офер `Accepted`, заявка `Hired`, вакансію закрито, інші активні заявки → `Rejected` |
+| вакансію вже закрито | **409**, офер і заявка **відкочені** (крок 3 упав після кроків 1–2) |
+| заявка вже `Hired` (повторний найм) | **409** (`50002`, перехід `Hired → Hired` недопустимий) |
+| офера немає / він `Declined` | **409** |
+| неіснуючий Id | **404** |
+
+---
+
+## 7. Приклади запитів (curl)
+
+Запуск — у Git Bash (або в будь-якому shell з `curl`). Ті самі запити є у файлі [Recruitment.Api.http](src/Recruitment.Api/Recruitment.Api.http) (VS Code REST Client / Visual Studio), а повний демонстраційний сценарій — у [scripts/demo.sh](scripts/demo.sh).
 
 ```bash
-docker compose up -d
-docker compose ps        # обидва контейнери мають бути в стані running
+API=https://localhost:7067
+
+# 200 — заявка з історією й офером
+curl -s $API/api/applications/1
+
+# 404 — неіснуючий Id (ProblemDetails, а не 500)
+curl -s -i $API/api/applications/999999
+
+# 201 + Location — спецсимвол у даних не ламає SQL
+curl -s -i -X POST $API/api/candidates -H "Content-Type: application/json" \
+  -d '{"email":"sean.obrien@example.com","fullName":"Sean O'"'"'Brien","source":"LinkedIn"}'
+
+# 400 — валідація DTO
+curl -s -X POST $API/api/candidates -H "Content-Type: application/json" \
+  -d '{"email":"bad","fullName":"X","source":"Fax"}'
+
+# 409 — недопустимий перехід (заявка 4 у стані Applied)
+curl -s -X POST $API/api/applications/4/status -H "Content-Type: application/json" -d '{"status":"Interview"}'
+
+# --- Транзакція та її ВІДКАТ ---
+# 1) закрити вакансію 6
+curl -s -X PUT $API/api/vacancies/6 -H "Content-Type: application/json" \
+  -d '{"title":"Frontend Developer (React)","companyName":"GreenCity Tech","departmentName":"Web","isOpen":false}'
+# 2) найняти за заявкою 6 -> 409, усе відкочено
+curl -s -X POST $API/api/applications/6/hire -H "Content-Type: application/json" -d '{}'
+# 3) заявка 6 досі Offer, офер досі Sent
+curl -s $API/api/applications/6
+
+# --- Успішна транзакція ---
+curl -s -X PUT $API/api/vacancies/6 -H "Content-Type: application/json" \
+  -d '{"title":"Frontend Developer (React)","companyName":"GreenCity Tech","departmentName":"Web","isOpen":true}'
+curl -s -X POST $API/api/applications/6/hire -H "Content-Type: application/json" -d '{"actor":"hr.director"}'   # 200
+curl -s -X POST $API/api/applications/6/hire -H "Content-Type: application/json" -d '{}'                         # 409
 ```
 
-Перший запуск триває 1–3 хвилини: Docker завантажує образи. SQL Server готовий приймати підключення приблизно через 30 секунд після старту.
+---
 
-### 6.3. Крок 2 — підключитися з VS Code
-
-**SQL Server** (`Ctrl+Shift+P` → *MS SQL: Connect*):
-
-| Параметр | Значення |
-|---|---|
-| Server | `localhost,1433` |
-| Authentication | SQL Login |
-| User | `sa` |
-| Password | `Lab01_Str0ng!Pass` |
-| Encrypt | Mandatory |
-| **Trust server certificate** | **Yes** ← без цього підключення не відбудеться |
-
-**MongoDB** (іконка листка на бічній панелі → *Add Connection*): рядок підключення `mongodb://localhost:27017`.
-
-### 6.4. Крок 3 — виконати скрипти по порядку
-
-Бази автономні, тому технічно порядок не важливий. Логічно зручніше починати з Каталогу — він власник ідентифікаторів вакансій, які далі з'являються в локальній копії HiringDb.
-
-| № | Файл | Що робить |
-|---|---|---|
-| 1 | `project2-vacancy-catalog/schema.sql` | створює `VacancyCatalogDb`, 6 таблиць, індекси, view, логін `catalog_app` |
-| 2 | `project2-vacancy-catalog/seed.sql` | 3 компанії, 8 відділів, 20 навичок, 8 вакансій, 29 зв'язків M:N + перевірки |
-| 3 | `project1-hiring/schema.sql` | створює `HiringDb`, 7 таблиць, індекси, view, логін `hiring_app` |
-| 4 | `project1-hiring/procedures.sql` | 6 збережуваних процедур |
-| 5 | `project1-hiring/seed.sql` | статусна машина, локальна копія довідника, 8 кандидатів, 8 заявок + перевірки |
-| 6 | `project3-talent-profiles/talent-profiles.mongodb.js` | колекції, валідатори, індекси, 17 документів, запити й агрегації |
-
-Для `.sql` — відкрити файл, обрати підключення у правому верхньому куті, натиснути **Execute Query** (`Ctrl+Shift+E`).
-Для `.mongodb.js` — відкрити файл і натиснути **Run All** (або виділити блок і *Run Selected*).
-
-### 6.5. Альтернатива — без VS Code, через `docker exec`
-
-Папка проєкту змонтована в контейнер як `/scripts`:
+## 8. Тести
 
 ```bash
-P='Lab01_Str0ng!Pass'
-S='/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -P'
-
-docker exec -i lab01-mssql $S "$P" -i /scripts/project2-vacancy-catalog/schema.sql
-docker exec -i lab01-mssql $S "$P" -i /scripts/project2-vacancy-catalog/seed.sql
-docker exec -i lab01-mssql $S "$P" -i /scripts/project1-hiring/schema.sql
-docker exec -i lab01-mssql $S "$P" -i /scripts/project1-hiring/procedures.sql
-docker exec -i lab01-mssql $S "$P" -i /scripts/project1-hiring/seed.sql
-
-docker exec -i lab01-mongo mongosh --quiet < project3-talent-profiles/talent-profiles.mongodb.js
+dotnet test                                     # усі тести (інтеграційним потрібен Docker)
+dotnet test --filter "Category!=Integration"    # лише unit- і API-тести
 ```
 
-*(Якщо `sqlcmd` не знайдено — перевірте шлях: `docker exec lab01-mssql ls /opt | grep mssql-tools`.)*
-
-### 6.6. Повторний запуск
-
-Усі три seed-скрипти **ідемпотентні**: запустіть їх двічі поспіль — кількість рядків і документів не зміниться. Механізми:
-
-* SQL: `INSERT ... WHERE NOT EXISTS` за явним `Id`; `usp_Candidate_Upsert` шукає за `Email` перед вставкою; блок побудови воронки виконується лише якщо `Applications` порожня.
-* MongoDB: `replaceOne({_id}, doc, { upsert: true })` з детермінованими `ObjectId`.
-
-### 6.7. Якщо щось не працює
-
-| Симптом | Причина й рішення |
+| Група | Що перевіряє |
 |---|---|
-| Контейнер `mssql` стартує і одразу падає | Слабкий пароль SA. Потрібно 8+ символів: велика, мала, цифра, спецсимвол. Логи: `docker compose logs mssql`. |
-| `A connection was successfully established... certificate chain` | У налаштуваннях підключення не увімкнено **Trust server certificate**. |
-| Mac на Apple Silicon: образ не запускається | Docker Desktop → Settings → General → увімкнути *Use Rosetta for x86/amd64 emulation*. |
-| `Login failed for user 'sa'` | Пароль у рядку підключення не збігається з `MSSQL_SA_PASSWORD` у `docker-compose.yml`. |
-| Дані зникли після перезапуску | Було виконано `docker compose down -v`. Том `mssql-data` видалено разом із базами — потрібно повторно виконати скрипти. |
+| Unit ([Unit](tests/Recruitment.Tests/Unit)) | сервіси BLL з моками репозиторіїв (Moq) і фейковим UoW: найм фіксує одну транзакцію, при закритій вакансії — Rollback; знімок назви вакансії; валідації; `AssertConfigurationIsValid()`; розбиття скриптів за `GO`; архітектурні залежності |
+| API ([Api](tests/Recruitment.Tests/Api)) | `WebApplicationFactory`: 201 + Location, 204, 400, 404, 409, 500 без внутрішніх деталей, `traceId` у ProblemDetails, `swagger.json` |
+| Інтеграційні ([Integration](tests/Recruitment.Tests/Integration)) | справжній SQL Server (Testcontainers) + скрипти Лаб. 01: `O'Brien`; **помилка в другому репозиторії відкочує зміни першого**; атомарний найм із відкатом; повторний найм → 50002; UNIQUE 2601 → конфлікт |
 
 ---
 
-## 7. Самоперевірка (розділ умови «Перед здачею перевірте себе»)
+## 9. Робота з Git
 
-Усі перевірки вже вбудовані в кінець seed-скриптів — достатньо виконати їх і подивитися вкладку **Messages**.
-
-| Перевірка | Де | Очікуваний результат |
-|---|---|---|
-| `SELECT * FROM sys.foreign_keys` не показує посилань за межі бази | `seed.sql` обох SQL-проєктів, блок `[1]` | У списку лише внутрішні FK. У SQL Server міжбазовий FK створити фізично неможливо. |
-| Недопустимий перехід статусу завершується керованою помилкою | `project1-hiring/seed.sql`, блок `[4]` | `OK, перехід відхилено. Код 50002: Transition "Applied" -> "Hired" is not allowed` |
-| Найм без прийнятого офера відхиляється | `project1-hiring/seed.sql`, блок `[5]` | `OK, найм відхилено. Код 50003` |
-| Повторна заявка відхиляється | `project1-hiring/seed.sql`, блок `[6]` | `OK, дубль відхилено. Код 50013` |
-| CHECK на від'ємну зарплату спрацьовує | `project2-vacancy-catalog/seed.sql`, блоки `[5]`, `[6]` | `OK, CHECK спрацював` |
-| `db.resumes.find()` повертає документи з різними наборами полів | `talent-profiles.mongodb.js`, блок `[1]` | Кожне резюме друкується зі своїм переліком полів; у шостого кандидата їх лише 7, у першого — 18. |
-| JSON Schema відхиляє некоректний документ | `talent-profiles.mongodb.js`, блоки `[11]`, `[12]` | `OK, валідатор відхилив...` |
-| Поля-знімки задокументовано, FK на іншу базу немає | таблиця політики в §3 + коментарі в DDL | — |
-| Повторний запуск seed не створює дублікатів | виконати seed-скрипти вдруге | Кількість рядків не змінилася; MongoDB друкує ті самі лічильники. |
+* `main` — стабільна гілка (Лаб. 01).
+* `lab-02` — гілка лабораторної (роль `develop`): у неї вливаються feature-гілки через `merge --no-ff`, тому в історії видно кожну частину роботи:
+  `feature/solution-setup` → `feature/dal` → `feature/bll` → `feature/api` → `feature/aspire` → `feature/tests` → `feature/docs`.
+* Pull Request `lab-02 → main` з описом відкривається після здачі.
 
 ---
 
-## 8. Відповідність критеріям приймання
+## 10. Відповідність критеріям приймання
 
-| Критерій умови | Де виконано |
+| Критерій | Де / як перевірити |
 |---|---|
-| Три самостійні бази, без спільних таблиць і міжбазових FK | `HiringDb`, `VacancyCatalogDb`, `talent_profiles`; перевірка §7 |
-| У кожній SQL-базі є 1:1, 1:N, M:N; M:N має проміжну таблицю | №1: `CandidateProfiles`/`Offers` (1:1), `ApplicationStageHistory` (1:N), `Applications` (M:N). №2: `CompanyProfiles` (1:1), `Departments`/`Vacancies` (1:N), `VacancySkills` (M:N) |
-| PK, FK, UNIQUE, CHECK, DEFAULT, індекси з поясненням | обидва `schema.sql`; над кожним індексом — коментар «Запит: …» |
-| Проєкт №1: 4+ таблиці, CRUD, 4–6 процедур | 7 таблиць, 6 процедур у `procedures.sql` |
-| Процедура зміни статусу відмовляє керованою помилкою | `usp_Application_ChangeStatus`, коди 50002 і 50003 |
-| Проєкт №2: 4–6 сутностей, M:N із власним полем, seed-довідники, готовність до міграцій | 6 сутностей; `VacancySkills` має `RequiredLevel`, `IsMandatory`, `AddedAt`; коментарі з маппінгом на Fluent API |
-| Проєкт №3: 3–4 колекції, embedding + referencing + гібрид, різні структури документів | 4 колекції; `latestAssessment` — гібрид; 6 резюме з різними наборами полів |
-| Політику дублювання визначено для кожного поля | §3 |
-| Бази розгортаються з нуля за README; seed ідемпотентний | §6 |
+| Generic Repository, 1 репозиторій на ADO.NET, 2+ на Dapper | §3.1: `IGenericRepository<T>`, `VacancyRepository` (ADO.NET), `CandidateRepository`, `ApplicationRepository`, `OfferRepository` (Dapper) |
+| Unit of Work з транзакціями | `UnitOfWork.ExecuteInTransactionAsync`, рівень ізоляції — §3.3 |
+| Усі запити параметризовані; O'Brien не ламає SQL | §3.1; тест `Special_characters_are_passed_as_parameters_and_do_not_break_sql` |
+| Помилка в другому репозиторії відкочує зміни першого | тест `Error_in_second_repository_rolls_back_changes_of_the_first`; через API — §7 «Транзакція та її відкат» |
+| DTO, профілі AutoMapper, сервіси через UoW, доменні винятки | §4; тест `AutoMapper_configuration_is_valid` |
+| Контролери без SQL і бізнес-правил | [Controllers](src/Recruitment.Api/Controllers); тест `Api_does_not_depend_on_Dal_directly` |
+| Атрибутна маршрутизація, асинхронність, коректні статуси, ProblemDetails | §5 |
+| Повторне підтвердження → 409, неіснуючий Id → 404 | `POST /api/applications/6/hire` двічі; `GET /api/applications/999999` |
+| API і база запускаються однією командою | `dotnet run --project src/Recruitment.AppHost`; у Dashboard `sql`, `HiringDb`, `recruitment-api` — Running |
+| README і Swagger | цей файл; `/swagger` |
 
 ---
 
-## 9. Відповіді на контрольні питання
+## 11. Відповіді на контрольні питання
 
-**Що таке Bounded Context і чому кожен мікросервіс має власну БД?**
-Обмежений контекст — межа, усередині якої термін має одне однозначне значення, а модель лишається цілісною. «Вакансія» в Каталозі — це опис з вимогами й зарплатною вилкою; у Hiring від неї потрібні лише Id і назва. Власна база робить сервіс автономним: схему можна змінювати, не узгоджуючи з іншими командами, а збій або блокування в одній базі не поширюється на решту. Спільна база (Shared Database) — антипатерн саме тому, що повертає всі ці залежності.
+**У якому напрямку спрямовані залежності тришарової архітектури?** Згори вниз: Api → Bll → Dal; спільні моделі й винятки — у Domain. Нижній шар нічого не знає про верхній, тому DAL можна замінити (наприклад, на EF Core) без змін API.
 
-**Чому між базами різних сервісів не створюється FOREIGN KEY?**
-FK — це фізичний зв'язок, який вимагає спільної транзакційної області та блокує схему: змінити таблицю не можна, не узгодивши це з усіма, хто на неї посилається. Замість FK зберігається саме значення ідентифікатора (`Applications.VacancyId`) як звичайний стовпець. Коректність перевіряє прикладний код або компенсаційна логіка.
+**Навіщо Generic Repository і чому ADO.NET-репозиторій його не успадковує?** Щоб не дублювати однаковий CRUD у кожному Dapper-репозиторії. `VacancyRepository` не успадковує його свідомо: Id вакансії приходить ззовні (немає IDENTITY), а мета — показати «ручний» ADO.NET без абстракцій.
 
-**Приклад допустимого й неприпустимого дублювання.**
-Допустиме: `Applications.VacancyTitle` — знімок із єдиним власником (Каталог), який у Hiring лише читається. Неприпустиме: якби назву вакансії можна було редагувати і в Каталозі, і в Hiring незалежно (dual write) — тоді немає власника даних, і визначити, яка версія правильна, неможливо.
+**Чим відрізняється той самий запит через ADO.NET і через Dapper?** В ADO.NET ми самі створюємо `SqlCommand`, додаємо типізовані параметри, читаємо `SqlDataReader` і мапимо кожну колонку. Dapper робить параметри з анонімного об'єкта й мапить рядки на моделі за іменами колонок (у т.ч. multi-mapping), але SQL так само пишемо самі.
 
-**Чому дублювання дозволяє уникнути синхронного виклику? Що ми втрачаємо?**
-Щоб показати список заявок із назвами вакансій, довелося б на кожне читання ходити в сервіс Каталогу — це затримка, додаткова точка відмови й каскадні збої. Копія поля знімає виклик. Втрачаємо строгу узгодженість: між зміною в Каталозі й оновленням копії є вікно, коли дані розходяться (eventual consistency).
+**Чому конкатенація в SQL небезпечна навіть для «просто Id»?** Значення приходить з HTTP-запиту як рядок: `1; DROP TABLE ...` або `1 OR 1=1` змінює структуру команди. Крім того, конкатенація ламає повторне використання плану виконання. Параметр завжди передається як дані.
 
-**Чим знімок відрізняється від копії, що оновлюється подіями?**
-Знімок фіксує історичний факт і не оновлюється ніколи — доречний там, де важливо «як було на той момент» (назва вакансії в поданій заявці, ціна в позиції замовлення). Копія для читання має відображати поточний стан і оновлюється подіями від власника — доречна там, де потрібні актуальні дані (локальний довідник відкритих вакансій).
+**Як Unit of Work гарантує спільну транзакцію для кількох репозиторіїв?** Усі репозиторії одного scope отримують одну `DbSession` (одне з'єднання). UoW відкриває транзакцію й кладе її в сесію, а кожен репозиторій виконує команди з `session.Transaction`. Commit/Rollback робить лише UoW.
 
-**Чому `OrderItem` в eShop зберігає `ProductName` і `UnitPrice`?**
-Бо замовлення — це юридичний документ про те, що й за якою ціною купили. Якщо підтягувати ціну з Каталогу, то після будь-якої переоцінки стара квитанція покаже нову суму. Наш аналог — `Applications.VacancyTitle`/`CompanyName`.
+**Як помилка процедури стає HTTP-статусом 409?** `THROW 50002` у процедурі → `SqlException` з `Number = 50002` → `SqlErrorTranslator` у DAL → `BusinessConflictException` → `DomainExceptionHandler` в API → `409` у форматі ProblemDetails.
 
-**Як реалізуються 1:1, 1:N і M:N? Де FK?**
-1:1 — FK у залежній таблиці є водночас її PK (`CandidateProfiles.CandidateId`, `Offers.ApplicationId`). 1:N — FK у таблиці на боці «багатьох» (`ApplicationStageHistory.ApplicationId`). M:N — окрема проміжна таблиця з двома FK і складеним PK (`VacancySkills`), за потреби з власними полями.
+**Навіщо обидва рівні валідації — на DTO і в сервісі?** DataAnnotations дешево відкидають некоректні запити ще до звернення до БД. Але правила, що залежать від даних (чи існує вакансія, чи вона відкрита, чи немає дубля), можна перевірити лише в сервісі з доступом до БД.
 
-**Коли GUID замість BIGINT IDENTITY?**
-GUID — коли ідентифікатори народжуються поза однією базою: генерація на клієнті, офлайн-режим, мультимастер-реплікація, злиття даних із кількох систем. BIGINT IDENTITY — коли джерело одне: компактніший, послідовна вставка не фрагментує кластеризований індекс. Докладніше — §5.1.
-
-**Різниця між embedding і referencing у MongoDB.**
-Embedding — вкладати дані в документ, коли вони завжди читаються разом із ним, належать тому ж агрегату й обмежені за розміром: `interviewNotes.comments[]`, `resumes.experience[]`. Referencing — зберігати лише `_id`, коли дані слабко пов'язані, великі або мають власний життєвий цикл: `talentPools.resumeIds[]`, `assessments.resumeId`. Гібрид — посилання плюс знімок кількох полів поруч: `resumes.latestAssessment`.
-
-**Навіщо аудитні колонки й `rowversion`?**
-Аудит відповідає на питання «хто і коли це змінив» — без нього розслідувати інцидент неможливо. `rowversion` розв'язує проблему втраченого оновлення: двоє відкрили один рядок, обидва зберегли — без версії другий мовчки затирає першого. Оптимістична конкурентність перетворює це на явну помилку конфлікту.
-
-**Як процедура гарантує допустимий перехід?**
-`usp_Application_ChangeStatus` працює в явній транзакції з `SET XACT_ABORT ON`, читає поточний статус із підказкою `UPDLOCK` (рядок заблоковано до кінця транзакції, тож паралельний виклик не прочитає застарілий стан), звіряє пару «поточний → новий» з таблицею `ApplicationStatusTransitions` і на недопустимому переході кидає `THROW 50002`. Через `XACT_ABORT` транзакція відкочується повністю — ані статус, ані історія не змінюються.
-
-**Навіщо таблиця політики дублювання, якщо кожен сервіс має власну БД?**
-Саме тому, що бази розділені, одні й ті самі дані неминуче існують у кількох місцях. Таблиця фіксує для кожного такого поля власника й правило оновлення. Без неї за пів року ніхто не згадає, чому в заявці стара назва вакансії — помилка це чи задум, і чи можна її «виправити».
-
----
-
-## 10. Структура репозиторію
-
-```
-lab01-recruiting/
-├── README.md                                     ← цей файл
-├── docker-compose.yml                            ← SQL Server 2022 + MongoDB 7
-├── erd/
-│   ├── project1-hiring.dbml                      ← джерело ERD для dbdiagram.io
-│   └── project2-vacancy-catalog.dbml
-├── project1-hiring/
-│   ├── schema.sql                                ← 7 таблиць, індекси, view, безпека
-│   ├── procedures.sql                            ← 6 збережуваних процедур
-│   └── seed.sql                                  ← тестові дані + перевірки
-├── project2-vacancy-catalog/
-│   ├── schema.sql                                ← 6 сутностей під EF Core
-│   └── seed.sql                                  ← довідники + перевірки
-└── project3-talent-profiles/
-    └── talent-profiles.mongodb.js                ← колекції, валідатори, індекси, seed, агрегації
-```
-
-## 11. Що далі
-
-* **Лаб. 02** — тришарова архітектура на ADO.NET і Dapper поверх `HiringDb`. Процедура `usp_Application_GetById` навмисно повертає три набори результатів — під `QueryMultiple`.
-* **Лаб. 03** — `VacancyCatalogDb` через EF Core Code First. У `schema.sql` біля кожної таблиці є коментар із відповідністю «таблиця → сутність» і підказками для Fluent API.
-* **Лаб. 04** — `talent_profiles` через MongoDB-драйвер.
-* **Лаб. 08** — події, які оновлюватимуть дубльовані поля з таблиці політики (§3).
+**Чому 500 у відповідь на «не знайдено» — помилка проєктування API?** 500 означає збій сервера, а не помилку клієнта. Клієнт не може зрозуміти, що треба виправити, моніторинг фіксує хибні аварії, а retry-логіка повторює запит, який ніколи не вдасться. Правильна відповідь — 404.
