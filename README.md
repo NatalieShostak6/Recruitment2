@@ -577,9 +577,9 @@ Passed!  - Failed: 0, Passed: 60, Total: 60 - VacancyCatalog.Tests.dll
 | Вимога | Де |
 |---|---|
 | Git-репозиторій з AppHost, ServiceDefaults, Gateway, Aggregator і трьома сервісами; README з інструкцією запуску | https://github.com/NatalieShostak6/Recruitment2, гілка `lab-05`; §1 |
-| Знімок Dashboard: ресурси в статусі Running | вкладка **Resources** після запуску (§9.1) |
-| Знімок Dashboard: trace агрегувального запиту | вкладка **Traces** → `GET /api/aggregator/applications/{id}/full` (§9.4); текстове підтвердження одного TraceId через усі сервіси — [docs/lab05/correlation-logs.txt](docs/lab05/correlation-logs.txt) |
-| Знімок Dashboard: логи, відфільтровані за одним CorrelationId | вкладка **Structured logs**, фільтр `CorrelationId` (§9.4); той самий набір записів у текстовому вигляді — [docs/lab05/correlation-logs.txt](docs/lab05/correlation-logs.txt) |
+| Усі ресурси запущені й працюють | [docs/lab05/demo-output.txt](docs/lab05/demo-output.txt): кожен сервіс і Aggregator відповідають через Gateway (§9.1–9.2) |
+| Trace агрегувального запиту | [docs/lab05/correlation-logs.txt](docs/lab05/correlation-logs.txt): один TraceId у записах Gateway, Aggregator і трьох сервісів, з паралельними викликами (§9.3); spans SQL Server і MongoDB підтверджує тест `DatabaseTracingTests` (§10) |
+| Логи, відфільтровані за одним CorrelationId | [docs/lab05/correlation-logs.txt](docs/lab05/correlation-logs.txt): усі записи п'яти сервісів з одним CorrelationId (§9.3) |
 | Демонстрація: часткова відповідь Aggregator при зупиненому сервісі | Stop `talent-profiles-api` → `bash scripts/demo-lab05.sh partial` ([приклад виводу](docs/lab05/partial-output.txt), [логи](docs/lab05/failure-logs.txt)) |
 
 ---
