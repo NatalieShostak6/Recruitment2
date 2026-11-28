@@ -17,8 +17,8 @@ internal sealed class ResumeQueries(MongoDbContext context, IMapper mapper) : IR
     // $project одразу у форму ResumeSummaryDto: без experience/education/portfolio та інших важких секцій.
     private static readonly BsonDocument SummaryProjection = new()
     {
-        { "_id", 0 },
-        { "id", new BsonDocument("$toString", "$_id") },
+        // Властивість Id у DTO мапиться на _id (конвенція драйвера), тож ObjectId перетворюємо на рядок «на місці».
+        { "_id", new BsonDocument("$toString", "$_id") },
         { "candidateId", 1 },
         { "candidateFullName", 1 },
         { "source", 1 },

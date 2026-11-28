@@ -11,13 +11,15 @@
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.0" />
     <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
+    <PackageReference Include="Aspire.Hosting.MongoDB" Version="17.0.0" />
     <PackageReference Include="Aspire.Hosting.SqlServer" Version="17.0.0" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Обидва API збираються разом з AppHost; збірку не копіюємо: це окремий процес, який запускає AddDotnetProject. -->
+    <!-- Усі API збираються разом з AppHost; збірку не копіюємо: це окремий процес, який запускає AddDotnetProject. -->
     <ProjectReference Include="..\Recruitment.Api\Recruitment.Api.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\VacancyCatalog.Api\VacancyCatalog.Api.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\TalentProfiles.WebApi\TalentProfiles.WebApi.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
 </Project>

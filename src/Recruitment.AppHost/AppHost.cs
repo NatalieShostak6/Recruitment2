@@ -1,7 +1,8 @@
 // .NET Aspire AppHost: ОДНА команда (dotnet run --project src/Recruitment.AppHost)
-// піднімає SQL Server у контейнері, дві бази й обидва мікросервіси:
+// піднімає SQL Server і MongoDB у контейнерах, три бази й три мікросервіси:
 //   * recruitment-api      — контекст Hiring (HiringDb), Лаб. 02: ADO.NET + Dapper;
-//   * vacancy-catalog-api  — контекст Vacancy Catalog (VacancyCatalogDb), Лаб. 03: EF Core Code-First.
+//   * vacancy-catalog-api  — контекст Vacancy Catalog (VacancyCatalogDb), Лаб. 03: EF Core Code-First;
+//   * talent-profiles-api  — контекст Talent Profiles (MongoDB talent_profiles), Лаб. 04: Clean Architecture + CQRS.
 
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -29,6 +30,19 @@ builder.AddDotnetProject("vacancy-catalog-api", "../VacancyCatalog.Api/VacancyCa
     // На старті: MigrateAsync() -> ідемпотентний сідінг.
     .WithEnvironment("Database__ApplyMigrations", "true")
     .WithEnvironment("Database__Seed", "true")
+    .WithUrl("/swagger", "Swagger UI");
+
+// Лаб. 04: MongoDB у контейнері. Ресурс бази "TalentProfilesDb" → ConnectionStrings__TalentProfilesDb
+// (рядок підключення з іменем бази talent_profiles), який Infrastructure бере замість MongoDb:ConnectionString.
+var mongo = builder.AddMongoDB("mongo");
+var talentProfilesDb = mongo.AddDatabase("TalentProfilesDb", databaseName: "talent_profiles");
+
+builder.AddDotnetProject("talent-profiles-api", "../TalentProfiles.WebApi/TalentProfiles.WebApi.csproj")
+    .WithReference(talentProfilesDb)
+    .WaitFor(talentProfilesDb)
+    // На старті: колекції з JSON Schema й індекси → ідемпотентний сідінг документами Лаб. 01.
+    .WithEnvironment("MongoDb__InitializeDatabase", "true")
+    .WithEnvironment("MongoDb__Seed", "true")
     .WithUrl("/swagger", "Swagger UI");
 
 builder.Build().Run();
