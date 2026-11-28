@@ -1,0 +1,171 @@
+[{
+	"_id": {
+		"$oid": "650000000000000000002001"
+	},
+	"applicationId": 1,
+	"resumeId": {
+		"$oid": "650000000000000000001001"
+	},
+	"vacancyId": 1,
+	"vacancyTitle": "Senior .NET Developer",
+	"round": 1,
+	"stage": "Technical",
+	"interviewer": {
+		"userId": "u-101",
+		"displayName": "Тарас Гнатюк",
+		"role": "Tech Lead"
+	},
+	"scores": {
+		"technical": 9,
+		"communication": 8,
+		"culture": 9,
+		"total": 8.7
+	},
+	"recommendation": "StrongHire",
+	"comments": [
+		{
+			"author": "Тарас Гнатюк",
+			"text": "Чітко пояснила ізоляцію транзакцій.",
+			"createdAt": {
+				"$date": "2026-09-12T13:10:00Z"
+			}
+		},
+		{
+			"author": "Ірина Іванова",
+			"text": "Узгодила вихід на 03.11.",
+			"createdAt": {
+				"$date": "2026-09-13T09:00:00Z"
+			}
+		}
+	],
+	"createdAt": {
+		"$date": "2026-09-12T13:00:00Z"
+	}
+},
+{
+	"_id": {
+		"$oid": "650000000000000000002002"
+	},
+	"applicationId": 1,
+	"resumeId": {
+		"$oid": "650000000000000000001001"
+	},
+	"vacancyId": 1,
+	"vacancyTitle": "Senior .NET Developer",
+	"round": 2,
+	"stage": "Final",
+	"interviewer": {
+		"userId": "u-102",
+		"displayName": "Ірина Іванова",
+		"role": "HR Director"
+	},
+	"scores": {
+		"motivation": 9,
+		"culture": 9,
+		"total": 9
+	},
+	"recommendation": "Hire",
+	"comments": [],
+	"createdAt": {
+		"$date": "2026-09-15T11:00:00Z"
+	}
+},
+{
+	"_id": {
+		"$oid": "650000000000000000002003"
+	},
+	"applicationId": 3,
+	"resumeId": {
+		"$oid": "650000000000000000001003"
+	},
+	"vacancyId": 2,
+	"vacancyTitle": "Junior QA Engineer",
+	"round": 1,
+	"stage": "Screening",
+	"interviewer": {
+		"userId": "u-103",
+		"displayName": "Олег Петренко",
+		"role": "QA Lead"
+	},
+	"scores": {
+		"technical": 6,
+		"communication": 8,
+		"total": 7
+	},
+	"recommendation": "Hold",
+	"comments": [
+		{
+			"author": "Олег Петренко",
+			"text": "Слабка теорія тест-дизайну, але швидко вчиться.",
+			"createdAt": {
+				"$date": "2026-09-22T10:30:00Z"
+			}
+		}
+	],
+	"followUp": {
+		"needed": true,
+		"topic": "Тест-дизайн",
+		"scheduledFor": {
+			"$date": "2026-10-05T10:00:00Z"
+		}
+	},
+	"createdAt": {
+		"$date": "2026-09-22T10:00:00Z"
+	}
+},
+{
+	"_id": {
+		"$oid": "650000000000000000002004"
+	},
+	"applicationId": 6,
+	"resumeId": {
+		"$oid": "650000000000000000001001"
+	},
+	"vacancyId": 6,
+	"vacancyTitle": "Frontend Developer (React)",
+	"round": 1,
+	"stage": "Technical",
+	"interviewer": {
+		"userId": "u-101",
+		"displayName": "Тарас Гнатюк",
+		"role": "Tech Lead"
+	},
+	"scores": {
+		"technical": 8,
+		"communication": 7,
+		"total": 7.5
+	},
+	"recommendation": "Hire",
+	"comments": [],
+	"createdAt": {
+		"$date": "2026-09-24T15:00:00Z"
+	}
+},
+{
+	"_id": {
+		"$oid": "650000000000000000002005"
+	},
+	"applicationId": 7,
+	"resumeId": {
+		"$oid": "650000000000000000001005"
+	},
+	"vacancyId": 7,
+	"vacancyTitle": "DevOps Engineer",
+	"round": 1,
+	"stage": "Screening",
+	"interviewer": {
+		"userId": "u-102",
+		"displayName": "Ірина Іванова",
+		"role": "HR Director"
+	},
+	"scores": {
+		"motivation": 8,
+		"total": 8
+	},
+	"recommendation": "Hire",
+	"comments": [],
+	"createdAt": {
+		"$date": "2026-09-26T09:40:00Z"
+	}
+}]
+
