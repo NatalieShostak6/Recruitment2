@@ -18,13 +18,15 @@ builder.Services.AddHttpClient<CatalogClient>(client => client.BaseAddress = new
 builder.Services.AddHttpClient<TalentProfilesClient>(client => client.BaseAddress = new("https+http://talent-profiles-api"));
 
 // Агрегатор має відповісти швидко й тоді, коли сервіс лежить: коротший таймаут спроби й один швидкий повтор
-// замість типових трьох з експоненційною паузою (детальніше про resilience — Лаб. 07).
+// замість типових трьох з експоненційною паузою. Зупинений в Aspire сервіс не відмовляє в з'єднанні (проксі Aspire
+// приймає його й чекає), тож недоступність проявляється як timeout — без цих значень часткова відповідь
+// чекала б десятки секунд (детальніше про resilience — Лаб. 07).
 builder.Services.ConfigureAll<HttpStandardResilienceOptions>(options =>
 {
     options.Retry.MaxRetryAttempts = 1;
     options.Retry.Delay = TimeSpan.FromMilliseconds(200);
-    options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(4);
-    options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(10);
+    options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(2);
+    options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(5);
 });
 
 builder.Services.AddScoped<RecruitmentAggregator>();
