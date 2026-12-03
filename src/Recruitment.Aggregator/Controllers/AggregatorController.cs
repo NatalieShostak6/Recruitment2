@@ -4,12 +4,20 @@ using Recruitment.Aggregator.Aggregation;
 
 namespace Recruitment.Aggregator.Controllers;
 
-/// <summary>Композитні запити: одна відповідь замість кількох окремих звернень клієнта до різних сервісів.</summary>
+/// <summary>
+/// Композитні запити: одна відповідь замість кількох окремих звернень клієнта до різних сервісів.
+/// Лаб. 06: повна відповідь кешується в Redis на 30 с (заголовок <c>X-Cache</c>); <c>Cache-Control: no-cache</c> —
+/// зібрати заново. У Development заголовок <c>X-Aggregator-Transport: http|grpc</c> вибирає транспорт до сервісів.
+/// </summary>
 [ApiController]
 [Route("api/aggregator")]
 [Produces("application/json")]
-public sealed class AggregatorController(RecruitmentAggregator aggregator) : ControllerBase
+public sealed class AggregatorController(CachedRecruitmentAggregator aggregator) : ControllerBase
 {
+    /// <summary>Клієнт просить свіжі дані: <c>Cache-Control: no-cache</c> (або <c>no-store</c>).</summary>
+    private bool BypassCache =>
+        Request.GetTypedHeaders().CacheControl is { } cacheControl && (cacheControl.NoCache || cacheControl.NoStore);
+
     /// <summary>
     /// Повна картка заявки: заявка й історія (recruitment-api), кандидат + резюме, актуальна вакансія
     /// (vacancy-catalog-api), співбесіди (talent-profiles-api) і збіг навичок. Якщо якийсь сервіс, крім
@@ -28,7 +36,7 @@ public sealed class AggregatorController(RecruitmentAggregator aggregator) : Con
     {
         try
         {
-            var card = await aggregator.GetApplicationCardAsync(id, cancellationToken);
+            var card = await aggregator.GetApplicationCardAsync(id, BypassCache, cancellationToken);
             return card is null
                 ? Problem(statusCode: StatusCodes.Status404NotFound, title: "Application not found",
                     detail: $"Application {id} does not exist.")
@@ -58,7 +66,7 @@ public sealed class AggregatorController(RecruitmentAggregator aggregator) : Con
     {
         try
         {
-            var pipeline = await aggregator.GetVacancyPipelineAsync(id, cancellationToken);
+            var pipeline = await aggregator.GetVacancyPipelineAsync(id, BypassCache, cancellationToken);
             return pipeline is null
                 ? Problem(statusCode: StatusCodes.Status404NotFound, title: "Vacancy not found",
                     detail: $"Vacancy {id} does not exist.")

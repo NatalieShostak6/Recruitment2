@@ -39,14 +39,14 @@ public sealed class GrpcClientInterceptor(GrpcTelemetry telemetry, ILogger<GrpcC
         }
 
         return new AsyncUnaryCall<TResponse>(
-            CompleteAsync(call.ResponseAsync, method, activity, stopwatch),
+            CompleteAsync(call.ResponseAsync, method, context.Options.Deadline, activity, stopwatch),
             call.ResponseHeadersAsync,
             call.GetStatus,
             call.GetTrailers,
             call.Dispose);
     }
 
-    private async Task<TResponse> CompleteAsync<TResponse>(Task<TResponse> response, GrpcMethodName method,
+    private async Task<TResponse> CompleteAsync<TResponse>(Task<TResponse> response, GrpcMethodName method, DateTime? deadline,
         Activity? activity, Stopwatch stopwatch)
     {
         var status = StatusCode.OK;
@@ -57,6 +57,12 @@ public sealed class GrpcClientInterceptor(GrpcTelemetry telemetry, ILogger<GrpcC
         catch (RpcException exception)
         {
             status = exception.StatusCode;
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            // Канал з ThrowOperationCanceledOnCancellation: і скасування, і вичерпаний deadline приходять так.
+            status = deadline is { } due && due <= DateTime.UtcNow ? StatusCode.DeadlineExceeded : StatusCode.Cancelled;
             throw;
         }
         finally

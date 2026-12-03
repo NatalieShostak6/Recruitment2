@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Grpc.Core;
 using Polly.CircuitBreaker;
 using Polly.Timeout;
 using Recruitment.Aggregator.Clients;
@@ -20,9 +21,9 @@ namespace Recruitment.Aggregator.Aggregation;
 /// </list>
 /// </summary>
 public sealed class RecruitmentAggregator(
-    HiringClient hiring,
-    CatalogClient catalog,
-    TalentProfilesClient talent,
+    IHiringSource hiring,
+    ICatalogSource catalog,
+    ITalentProfilesSource talent,
     ILogger<RecruitmentAggregator> logger)
 {
     /// <summary>Збігається з ім'ям застосунку — ServiceDefaults підключає цей ActivitySource до OpenTelemetry.</summary>
@@ -40,12 +41,12 @@ public sealed class RecruitmentAggregator(
         using var activity = Source.StartActivity("BuildApplicationCard");
         activity?.SetTag("application.id", applicationId);
 
-        var applicationCall = await CallAsync(HiringClient.ServiceName, $"application {applicationId}",
+        var applicationCall = await CallAsync(Upstreams.Hiring, $"application {applicationId}",
             () => hiring.GetApplicationAsync(applicationId, cancellationToken), cancellationToken);
 
         if (applicationCall.State == SourceState.Unavailable)
         {
-            throw new UpstreamUnavailableException(HiringClient.ServiceName, applicationCall.Error);
+            throw new UpstreamUnavailableException(Upstreams.Hiring, applicationCall.Error);
         }
 
         if (applicationCall.Value is not { } application)
@@ -57,9 +58,9 @@ public sealed class RecruitmentAggregator(
         activity?.SetTag("vacancy.id", application.VacancyId);
 
         // Паралельно: три незалежні гілки, загальний час ≈ найповільніша з них.
-        var candidateTask = CallAsync(HiringClient.ServiceName, $"candidate {application.CandidateId}",
+        var candidateTask = CallAsync(Upstreams.Hiring, $"candidate {application.CandidateId}",
             () => hiring.GetCandidateAsync(application.CandidateId, cancellationToken), cancellationToken);
-        var vacancyTask = CallAsync(CatalogClient.ServiceName, $"vacancy {application.VacancyId}",
+        var vacancyTask = CallAsync(Upstreams.Catalog, $"vacancy {application.VacancyId}",
             () => catalog.GetVacancyAsync(application.VacancyId, cancellationToken), cancellationToken);
         var talentTask = LoadInterviewsAndResumeAsync(applicationId, cancellationToken);
 
@@ -133,12 +134,12 @@ public sealed class RecruitmentAggregator(
         using var activity = Source.StartActivity("BuildVacancyPipeline");
         activity?.SetTag("vacancy.id", vacancyId);
 
-        var vacancyTask = CallAsync(CatalogClient.ServiceName, $"vacancy {vacancyId}",
+        var vacancyTask = CallAsync(Upstreams.Catalog, $"vacancy {vacancyId}",
             () => catalog.GetVacancyAsync(vacancyId, cancellationToken), cancellationToken);
-        var applicationsTask = CallAsync(HiringClient.ServiceName, $"applications for vacancy {vacancyId}",
+        var applicationsTask = CallAsync(Upstreams.Hiring, $"applications for vacancy {vacancyId}",
             () => hiring.GetApplicationsForVacancyAsync(vacancyId, cancellationToken), cancellationToken);
-        var statsTask = CallAsync(TalentProfilesClient.ServiceName, "interview stats by vacancy",
-            () => talent.GetInterviewStatsAsync(cancellationToken), cancellationToken);
+        var statsTask = CallAsync(Upstreams.TalentProfiles, "interview stats by vacancy",
+            () => talent.GetInterviewStatsAsync(vacancyId, cancellationToken), cancellationToken);
 
         await Task.WhenAll(vacancyTask, applicationsTask, statsTask);
 
@@ -186,7 +187,7 @@ public sealed class RecruitmentAggregator(
     private async Task<(SourceCall<IReadOnlyList<TalentInterviewNote>> Notes, SourceCall<TalentResume> Resume)>
         LoadInterviewsAndResumeAsync(long applicationId, CancellationToken cancellationToken)
     {
-        var notes = await CallAsync(TalentProfilesClient.ServiceName, $"interview notes of application {applicationId}",
+        var notes = await CallAsync(Upstreams.TalentProfiles, $"interview notes of application {applicationId}",
             () => talent.GetInterviewNotesAsync(applicationId, cancellationToken), cancellationToken);
 
         var resumeId = notes.Value?
@@ -196,49 +197,67 @@ public sealed class RecruitmentAggregator(
 
         if (resumeId is null)
         {
-            return (notes, SourceCall<TalentResume>.Skip(TalentProfilesClient.ServiceName, "resume",
+            return (notes, SourceCall<TalentResume>.Skip(Upstreams.TalentProfiles, "resume",
                 notes.State == SourceState.Unavailable
                     ? "talent-profiles-api is unavailable"
                     : "no interview note of this application references a resume"));
         }
 
-        var resume = await CallAsync(TalentProfilesClient.ServiceName, $"resume {resumeId}",
+        var resume = await CallAsync(Upstreams.TalentProfiles, $"resume {resumeId}",
             () => talent.GetResumeAsync(resumeId, cancellationToken), cancellationToken);
         return (notes, resume);
     }
 
-    /// <summary>Один виклик сервісу: лог до/після, тривалість, помилка → стан Unavailable замість винятку.</summary>
+    /// <summary>
+    /// Один виклик сервісу: лог до/після, тривалість, помилка → стан Unavailable замість винятку. Транспорт (grpc/http)
+    /// і відповідь кешу сервісу (HIT-L1 / HIT-L2 / MISS) джерело повідомляє через <see cref="UpstreamCallInfo"/>.
+    /// </summary>
     private async Task<SourceCall<T>> CallAsync<T>(string service, string resource, Func<Task<T?>> call,
         CancellationToken cancellationToken) where T : class
     {
+        // Async-метод: значення AsyncLocal, встановлене тут, бачать лише цей виклик і його джерело — паралельні
+        // гілки Task.WhenAll мають кожна свій об'єкт.
+        var info = UpstreamCallInfo.Begin();
         logger.LogInformation("Calling {Service} for {Resource}", service, resource);
         var stopwatch = Stopwatch.StartNew();
         try
         {
             var value = await call();
-            logger.LogInformation("{Service} responded in {ElapsedMs} ms ({Resource}: {Outcome})",
-                service, stopwatch.ElapsedMilliseconds, resource, value is null ? "not found" : "ok");
+            logger.LogInformation(
+                "{Service} responded in {ElapsedMs} ms via {Transport} ({Resource}: {Outcome}, cache: {CacheStatus})",
+                service, stopwatch.ElapsedMilliseconds, info.Transport, resource, value is null ? "not found" : "ok",
+                info.Cache ?? "n/a");
             return new SourceCall<T>(service, resource, value is null ? SourceState.NotFound : SourceState.Ok, value,
-                stopwatch.ElapsedMilliseconds, null);
+                stopwatch.ElapsedMilliseconds, null, info.Transport, info.Cache);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             // Клієнт НЕ скасовував запит — отже, проблема на боці сервісу. Скасування клієнтом — летить далі.
             var reason = Describe(exception);
-            logger.LogWarning(exception, "{Service} is unavailable: {Resource} failed after {ElapsedMs} ms ({Reason})",
-                service, resource, stopwatch.ElapsedMilliseconds, reason);
+            logger.LogWarning(exception,
+                "{Service} is unavailable: {Resource} failed after {ElapsedMs} ms via {Transport} ({Reason})",
+                service, resource, stopwatch.ElapsedMilliseconds, info.Transport, reason);
             return new SourceCall<T>(service, resource, SourceState.Unavailable, null, stopwatch.ElapsedMilliseconds,
-                reason);
+                reason, info.Transport, null);
         }
     }
 
-    private static string Describe(Exception exception) => exception switch
+    internal static string Describe(Exception exception) => exception switch
     {
+        // ---- REST (typed HttpClient + resilience handler) ----
         HttpRequestException { StatusCode: { } status } => $"HTTP {(int)status}",
         HttpRequestException => "connection failed",
-        TimeoutRejectedException or TaskCanceledException => "timeout",
+        TimeoutRejectedException => "timeout",
         BrokenCircuitException => "circuit breaker is open",
         JsonException => "invalid response",
+        // ---- gRPC ----
+        RpcException { StatusCode: StatusCode.DeadlineExceeded } => "timeout",
+        RpcException { StatusCode: StatusCode.Unavailable, Status.DebugException: HttpRequestException } =>
+            "connection failed",
+        RpcException rpc => $"gRPC {rpc.StatusCode}",
+        // Deadline gRPC-каналу з ThrowOperationCanceledOnCancellation і таймаут HttpClient — скасування,
+        // якого клієнт не просив (його токен не скасовано — див. фільтр у CallAsync).
+        OperationCanceledException => "timeout",
         _ => exception.GetType().Name,
     };
 
