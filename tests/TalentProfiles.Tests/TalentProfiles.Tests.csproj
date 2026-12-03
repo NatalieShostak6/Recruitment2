@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="Moq" Version="4.21.0" />
@@ -31,6 +32,11 @@
   <!-- Скрипт Лаб. 01: інтеграційний тест запускає його в контейнері й перевіряє, що сервіс читає ці документи. -->
   <ItemGroup>
     <None Include="..\..\project3-talent-profiles\talent-profiles.mongodb.js" Link="Lab01\talent-profiles.mongodb.js" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Лаб. 06: спільний gRPC-клієнт поверх TestServer (один файл для тестів усіх сервісів). -->
+    <Compile Include="../Shared/GrpcTestClient.cs" Link="Support/GrpcTestClient.cs" />
   </ItemGroup>
 
 </Project>

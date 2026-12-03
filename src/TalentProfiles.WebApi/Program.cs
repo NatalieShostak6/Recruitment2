@@ -3,12 +3,16 @@ using System.Reflection;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
+using MediatR;
 using Recruitment.ServiceDefaults.Correlation;
+using Recruitment.ServiceDefaults.Grpc;
 using TalentProfiles.Application;
 using TalentProfiles.Application.Common.Mappings;
 using TalentProfiles.Infrastructure;
 using TalentProfiles.Infrastructure.Persistence;
+using TalentProfiles.WebApi.Caching;
 using TalentProfiles.WebApi.ErrorHandling;
+using TalentProfiles.WebApi.GrpcServices;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,6 +25,16 @@ builder.AddServiceDefaults();
 builder.Services
     .AddApplication(builder.Configuration)      // MediatR: обробники + behaviors, валідатори FluentValidation
     .AddInfrastructure(builder.Configuration);  // MongoDB: мапінг, контекст, репозиторії, запити, індекси, сідінг
+
+// Лаб. 06: дворівневий кеш (L1 пам'ять → L2 Redis "redis" з AppHost). Behavior реєструється ПІСЛЯ AddApplication —
+// тобто найближчим до обробника, після валідації: кешується статистика співбесід, команди над нотатками її
+// інвалідують. Application про кеш не знає (правило залежностей Clean Architecture).
+builder.AddTwoLevelCache();
+builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(InterviewNotesCacheBehavior<,>));
+
+// Лаб. 06: gRPC-API (Protos/talent.proto) для внутрішніх викликів — на тих самих портах, що й REST (HTTP/2 по HTTPS).
+builder.AddGrpcServerDefaults();
+builder.Services.AddSingleton<IGrpcExceptionMapper, TalentGrpcExceptionMapper>();
 
 // AutoMapper: профілі Application (сутність → DTO) і WebApi (тіло запиту → команда).
 builder.Services.AddAutoMapper(cfg =>
@@ -97,6 +111,8 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.MapControllers();
+app.MapGrpcService<TalentGrpcService>();
+app.MapGrpcReflectionInDevelopment();
 app.MapDefaultEndpoints();
 
 // До прийому запитів IndexCreationService і DataSeedingService (IHostedService з Infrastructure)
