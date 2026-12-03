@@ -24,4 +24,22 @@
     <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Лаб. 06: gRPC-сервер (Grpc.AspNetCore = сервер + Google.Protobuf + Grpc.Tools для генерації коду з .proto). -->
+    <PackageReference Include="Grpc.AspNetCore" Version="2.85.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="VacancyCatalog.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Контракт сервісу. Спільні типи (DecimalValue, DateValue) — у common.proto з ServiceDefaults: він лише
+      імпортується (AdditionalImportDirs), а згенеровані класи беруться з ServiceDefaults — один тип на всю платформу.
+    -->
+    <Protobuf Include="Protos\catalog.proto" GrpcServices="Server" ProtoRoot="Protos"
+              AdditionalImportDirs="..\Recruitment.ServiceDefaults\Protos" />
+  </ItemGroup>
+
 </Project>

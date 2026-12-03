@@ -2,7 +2,10 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
+using VacancyCatalog.Dal;
 
 namespace VacancyCatalog.Tests.Integration;
 
@@ -55,6 +58,47 @@ public class EndToEndApiTests(SqlServerFixture fixture)
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"{created.Headers.Location}/publish", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"{created.Headers.Location}/publish", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/vacancies/999999")).StatusCode);
+    }
+
+    /// <summary>
+    /// Лаб. 06 (самоперевірка): повторний GET картки не виконує жодного SQL-запиту (L1), а PUT одразу інвалідує
+    /// кеш — наступний GET іде в базу й повертає нові дані. SQL рахує інтерсептор EF Core на справжньому SQL Server.
+    /// </summary>
+    [Fact]
+    public async Task Second_read_does_not_query_the_database_and_update_is_visible_immediately()
+    {
+        var sql = new SqlCommandCounter();
+        await using var factory = CreateFactory("VacancyCatalogCache").WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.ConfigureDbContext<CatalogDbContext>(options => options.AddInterceptors(sql))));
+        var client = Client(factory);
+        await client.GetAsync("/health"); // старт: міграції й сідінг теж рахуються — відлік після них
+
+        var beforeFirst = sql.Commands.Count;
+        var first = await client.GetAsync("/api/vacancies/1");
+        var afterFirst = sql.Commands.Count;
+        var second = await client.GetAsync("/api/vacancies/1");
+        var afterSecond = sql.Commands.Count;
+
+        Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        Assert.True(afterFirst > beforeFirst, "the first read must load the card from SQL Server");
+        Assert.Equal(afterFirst, afterSecond); // другий GET — без жодного SQL-запиту
+        Assert.Equal("vacancy=MISS", first.Headers.GetValues("X-Cache").Single());
+        Assert.Equal("vacancy=HIT-L1", second.Headers.GetValues("X-Cache").Single());
+
+        var put = await client.PutAsJsonAsync("/api/vacancies/1", new
+        {
+            title = "Senior .NET Developer (renamed)", seniorityLevel = "Senior", employmentType = "FullTime",
+            workMode = "Remote",
+        });
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+
+        var afterPut = sql.Commands.Count;
+        var fresh = await client.GetAsync("/api/vacancies/1");
+        var card = await fresh.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Senior .NET Developer (renamed)", card.GetProperty("title").GetString());
+        Assert.Equal("vacancy=MISS", fresh.Headers.GetValues("X-Cache").Single());
+        Assert.True(sql.Commands.Count > afterPut, "after the update the card must be read from SQL Server again");
     }
 
     [Fact]

@@ -2,6 +2,9 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json.Serialization;
 using Recruitment.ServiceDefaults.Correlation;
+using Recruitment.ServiceDefaults.Grpc;
+using VacancyCatalog.Api.Caching;
+using VacancyCatalog.Api.GrpcServices;
 using VacancyCatalog.Api.Infrastructure;
 using VacancyCatalog.Bll;
 
@@ -15,6 +18,15 @@ builder.AddServiceDefaults();
 // BLL (а через неї — DAL: CatalogDbContext, Unit of Work, ініціалізатор бази). Рядок підключення:
 // ConnectionStrings:VacancyCatalogDb або змінна оточення ConnectionStrings__VacancyCatalogDb (так його передає Aspire).
 builder.Services.AddBusinessLogic(builder.Configuration);
+
+// Лаб. 06: кеш L1 (пам'ять) → L2 (Redis "redis" з AppHost) → база. Декоратори над IVacancyService / ISkillService /
+// ICompanyService: картки вакансій, сторінки стрічки й довідник навичок читаються з кешу, записи інвалідують його.
+// Без Redis (локальний запуск без AppHost) L2 — у пам'яті процесу; Redis, що впав, — сервіс працює з L1 і базою.
+builder.AddCatalogCaching();
+
+// Лаб. 06: gRPC-API (Protos/catalog.proto) для внутрішніх викликів — на тих самих портах, що й REST (HTTP/2 по HTTPS).
+builder.AddGrpcServerDefaults();
+builder.Services.AddSingleton<IGrpcExceptionMapper, CatalogGrpcExceptionMapper>();
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
@@ -76,6 +88,8 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.MapControllers();
+app.MapGrpcService<CatalogGrpcService>();
+app.MapGrpcReflectionInDevelopment();
 app.MapDefaultEndpoints();
 
 // Міграції й сідінг виконує DatabaseInitializer (IHostedService з DAL) ще до прийому запитів —
