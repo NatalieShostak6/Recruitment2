@@ -31,11 +31,7 @@ public sealed class CacheOutcomeTracker(IHttpContextAccessor accessor)
             {
                 context.Response.OnStarting(() =>
                 {
-                    lock (outcomes)
-                    {
-                        context.Response.Headers[HeaderName] = string.Join(", ", outcomes);
-                    }
-
+                    context.Response.Headers[HeaderName] = Summarize(outcomes);
                     return Task.CompletedTask;
                 });
             }
@@ -47,17 +43,20 @@ public sealed class CacheOutcomeTracker(IHttpContextAccessor accessor)
         }
     }
 
-    /// <summary>Усі результати пошуку в кеші за запит, наприклад <c>vacancy=HIT-L2</c>, або <c>null</c>.</summary>
-    public static string? Get(HttpContext? context)
-    {
-        if (context?.Items[ItemKey] is not List<string> outcomes)
-        {
-            return null;
-        }
+    /// <summary>
+    /// Усі результати пошуку в кеші за запит або <c>null</c>: <c>vacancy=HIT-L2</c>; однакові згортаються з
+    /// кількістю — <c>vacancy=HIT-L1 x3, vacancy=MISS</c> (пакетний запит кількох вакансій).
+    /// </summary>
+    public static string? Get(HttpContext? context) =>
+        context?.Items[ItemKey] is List<string> outcomes ? Summarize(outcomes) : null;
 
+    private static string Summarize(List<string> outcomes)
+    {
         lock (outcomes)
         {
-            return string.Join(", ", outcomes);
+            return string.Join(", ", outcomes
+                .GroupBy(o => o)
+                .Select(g => g.Count() == 1 ? g.Key : $"{g.Key} x{g.Count()}"));
         }
     }
 

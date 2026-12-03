@@ -1,0 +1,148 @@
+// gRPC-контракт Vacancy Catalog (Лаб. 06) — для ВНУТРІШНІХ викликів між сервісами (Aggregator). Зовнішні клієнти
+// й далі ходять у REST через Gateway. Сервер генерується з цього файлу в VacancyCatalog.Api (GrpcServices="Server"),
+// клієнт — в Recruitment.Aggregator (GrpcServices="Client"): один файл, жодних ручних DTO на кожному боці.
+//
+// Правила сумісності (див. README): номери полів після публікації НЕ змінюються й не використовуються повторно —
+// у бінарному форматі передається номер, а не ім'я. Нове поле — новий номер; клієнт, що його не знає, пропускає поле.
+// Видалене поле — у reserved.
+
+syntax = "proto3";
+
+package catalog;
+
+option csharp_namespace = "VacancyCatalog.Grpc";
+
+import "google/protobuf/timestamp.proto";
+import "recruitment/common.proto";
+
+service CatalogService {
+  // Картка вакансії. NOT_FOUND — вакансії немає (або видалена); INVALID_ARGUMENT — id <= 0.
+  // Відповідь кешується (L1 → Redis → база); звідки її взято, видно в trailer x-cache.
+  rpc GetVacancy (GetVacancyRequest) returns (Vacancy);
+
+  // Кілька карток одним викликом (до 100). Відсутні id — у missing_ids, а не помилкою.
+  rpc GetVacanciesByIds (GetVacanciesByIdsRequest) returns (GetVacanciesByIdsResponse);
+
+  // Довідник навичок, усі або однієї категорії.
+  rpc ListSkills (ListSkillsRequest) returns (ListSkillsResponse);
+}
+
+message GetVacancyRequest {
+  int64 id = 1;
+}
+
+message GetVacanciesByIdsRequest {
+  repeated int64 ids = 1;
+}
+
+message GetVacanciesByIdsResponse {
+  repeated Vacancy vacancies = 1;
+  repeated int64 missing_ids = 2;
+}
+
+message ListSkillsRequest {
+  // optional: відрізнити «не задано» (усі навички) від першого значення enum.
+  optional SkillCategory category = 1;
+}
+
+message ListSkillsResponse {
+  repeated Skill skills = 1;
+}
+
+message Vacancy {
+  int64 id = 1;
+  string title = 2;
+  string slug = 3;
+  Company company = 4;
+  Department department = 5;                       // відсутній — вакансія без відділу
+  SeniorityLevel seniority = 6;
+  EmploymentType employment_type = 7;
+  WorkMode work_mode = 8;
+  optional string city = 9;
+  recruitment.common.DecimalValue salary_min = 10;  // гроші — без втрат точності (не double)
+  recruitment.common.DecimalValue salary_max = 11;
+  Currency currency = 12;
+  bool is_open = 13;
+  google.protobuf.Timestamp published_at = 14;     // відсутній — чернетка, ще не публікувалась
+  repeated VacancySkill skills = 15;
+  optional string description = 16;
+  google.protobuf.Timestamp created_at = 17;
+  google.protobuf.Timestamp updated_at = 18;
+}
+
+message Company {
+  int64 id = 1;
+  string name = 2;
+  string slug = 3;
+  string industry = 4;
+}
+
+message Department {
+  int64 id = 1;
+  string name = 2;
+}
+
+message VacancySkill {
+  int64 skill_id = 1;
+  string skill_name = 2;
+  SkillCategory category = 3;
+  SkillLevel required_level = 4;
+  bool is_mandatory = 5;
+}
+
+message Skill {
+  int64 id = 1;
+  string name = 2;
+  SkillCategory category = 3;
+}
+
+// Нульове значення кожного enum — UNSPECIFIED: у proto3 нуль означає «поле не задано», тож справжні значення
+// починаються з 1. Префікс у C# прибирається: SENIORITY_LEVEL_SENIOR -> SeniorityLevel.Senior.
+
+enum SeniorityLevel {
+  SENIORITY_LEVEL_UNSPECIFIED = 0;
+  SENIORITY_LEVEL_INTERN = 1;
+  SENIORITY_LEVEL_JUNIOR = 2;
+  SENIORITY_LEVEL_MIDDLE = 3;
+  SENIORITY_LEVEL_SENIOR = 4;
+  SENIORITY_LEVEL_LEAD = 5;
+}
+
+enum EmploymentType {
+  EMPLOYMENT_TYPE_UNSPECIFIED = 0;
+  EMPLOYMENT_TYPE_FULL_TIME = 1;
+  EMPLOYMENT_TYPE_PART_TIME = 2;
+  EMPLOYMENT_TYPE_CONTRACT = 3;
+  EMPLOYMENT_TYPE_INTERNSHIP = 4;
+}
+
+enum WorkMode {
+  WORK_MODE_UNSPECIFIED = 0;
+  WORK_MODE_ONSITE = 1;
+  WORK_MODE_HYBRID = 2;
+  WORK_MODE_REMOTE = 3;
+}
+
+enum Currency {
+  CURRENCY_UNSPECIFIED = 0;
+  CURRENCY_USD = 1;
+  CURRENCY_EUR = 2;
+  CURRENCY_UAH = 3;
+}
+
+enum SkillCategory {
+  SKILL_CATEGORY_UNSPECIFIED = 0;
+  SKILL_CATEGORY_TECHNICAL = 1;
+  SKILL_CATEGORY_TOOL = 2;
+  SKILL_CATEGORY_LANGUAGE = 3;
+  SKILL_CATEGORY_SOFT = 4;
+  SKILL_CATEGORY_DOMAIN = 5;
+}
+
+enum SkillLevel {
+  SKILL_LEVEL_UNSPECIFIED = 0;
+  SKILL_LEVEL_BASIC = 1;
+  SKILL_LEVEL_INTERMEDIATE = 2;
+  SKILL_LEVEL_ADVANCED = 3;
+  SKILL_LEVEL_EXPERT = 4;
+}

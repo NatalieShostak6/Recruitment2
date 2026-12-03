@@ -44,6 +44,7 @@ public static class CachingExtensions
             builder.Services.AddSingleton<AspNetCore.Hosting.IStartupFilter>(_ => new LogStartupFilter(connectionName));
         }
 
+        builder.Services.AddHttpContextAccessor(); // CacheOutcomeTracker: X-Cache / x-cache і транспорт запиту
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.TryAddSingleton<CacheMetrics>();
         builder.Services.TryAddSingleton<CacheOutcomeTracker>();
