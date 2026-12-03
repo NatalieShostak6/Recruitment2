@@ -29,4 +29,9 @@
     <ProjectReference Include="..\..\src\VacancyCatalog.Domain\VacancyCatalog.Domain.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Лаб. 06: спільний gRPC-клієнт поверх TestServer (один файл для тестів усіх сервісів). -->
+    <Compile Include="../Shared/GrpcTestClient.cs" Link="Support/GrpcTestClient.cs" />
+  </ItemGroup>
+
 </Project>

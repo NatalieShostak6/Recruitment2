@@ -50,3 +50,19 @@ public static class ProtoTime
 
     public static DateTime? ToDateTime(Timestamp? value) => value?.ToDateTime();
 }
+
+/// <summary>
+/// Enum контрактів ↔ рядкові значення сервісів. У proto нульове значення — UNSPECIFIED, а решта мають префікс, який
+/// генератор C# прибирає: APPLICATION_STATUS_APPLIED → <c>ApplicationStatus.Applied</c>, тож зіставлення за іменем
+/// дає той самий рядок, що й REST ("Applied", "LinkedIn").
+/// </summary>
+public static class ProtoEnum
+{
+    /// <summary><c>"Applied"</c> → <c>ApplicationStatus.Applied</c>; <c>null</c> або порожній рядок → UNSPECIFIED.</summary>
+    public static TEnum Parse<TEnum>(string? value) where TEnum : struct, System.Enum =>
+        string.IsNullOrEmpty(value) ? default : System.Enum.Parse<TEnum>(value, ignoreCase: true);
+
+    /// <summary><c>ApplicationStatus.Applied</c> → <c>"Applied"</c>; UNSPECIFIED → <c>null</c> («не задано»).</summary>
+    public static string? Name<TEnum>(TEnum value) where TEnum : struct, System.Enum =>
+        System.Convert.ToInt64(value) == 0 ? null : value.ToString();
+}

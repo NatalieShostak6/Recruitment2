@@ -1,8 +1,13 @@
 using System.Diagnostics;
 using System.Reflection;
+using Recruitment.Api.Caching;
+using Recruitment.Api.GrpcServices;
 using Recruitment.Api.Infrastructure;
 using Recruitment.Bll;
+using Recruitment.Bll.Services;
+using Recruitment.ServiceDefaults.Caching;
 using Recruitment.ServiceDefaults.Correlation;
+using Recruitment.ServiceDefaults.Grpc;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +18,16 @@ builder.AddServiceDefaults();
 // BLL (а через неї — DAL: DbSession/UnitOfWork/репозиторії як Scoped). Рядок підключення:
 // ConnectionStrings:HiringDb (appsettings.json) або змінна оточення ConnectionStrings__HiringDb.
 builder.Services.AddBusinessLogic(builder.Configuration);
+
+// Лаб. 06: Hiring власних даних не кешує (статуси заявок змінюються постійно, кандидати — персональні дані), але
+// його дані кешує Aggregator. Після кожної зміни заявки сервіс публікує інвалідацію в Redis pub/sub
+// (hiring:application:{id}, hiring:vacancy:{id}:applications) — агреговані картки зникають одразу, а не за TTL.
+builder.AddTwoLevelCache();
+builder.Services.Decorate<IApplicationService, ApplicationChangeNotifier>();
+
+// Лаб. 06: gRPC-API (Protos/hiring.proto) для внутрішніх викликів — на тих самих портах, що й REST (HTTP/2 по HTTPS).
+builder.AddGrpcServerDefaults();
+builder.Services.AddSingleton<IGrpcExceptionMapper, HiringGrpcExceptionMapper>();
 
 builder.Services.AddControllers();
 
@@ -68,6 +83,8 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.MapControllers();
+app.MapGrpcService<HiringGrpcService>();
+app.MapGrpcReflectionInDevelopment();
 app.MapDefaultEndpoints();
 
 app.Run();

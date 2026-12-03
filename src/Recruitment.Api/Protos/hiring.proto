@@ -1,0 +1,133 @@
+// gRPC-контракт Hiring (recruitment-api, Лаб. 06) — внутрішні виклики Aggregator. Зовнішні клієнти користуються REST.
+// Сервер генерується в Recruitment.Api, клієнт — у Recruitment.Aggregator. Номери полів після публікації не змінюються.
+
+syntax = "proto3";
+
+package hiring;
+
+option csharp_namespace = "Hiring.Grpc";
+
+import "google/protobuf/timestamp.proto";
+import "recruitment/common.proto";
+
+service HiringService {
+  // Заявка з історією етапів і офером. NOT_FOUND — заявки немає; INVALID_ARGUMENT — id <= 0.
+  rpc GetApplication (GetApplicationRequest) returns (Application);
+
+  // Кандидат із профілем (персональні дані — лише для внутрішніх викликів).
+  rpc GetCandidate (GetCandidateRequest) returns (Candidate);
+
+  // Заявки на вакансію (дошка рекрутера). Вакансії без заявок — порожній список, а не помилка.
+  rpc ListVacancyApplications (ListVacancyApplicationsRequest) returns (ListVacancyApplicationsResponse);
+}
+
+message GetApplicationRequest {
+  int64 id = 1;
+}
+
+message GetCandidateRequest {
+  int64 id = 1;
+}
+
+message ListVacancyApplicationsRequest {
+  int64 vacancy_id = 1;
+  int32 page = 2;       // 0 — перша сторінка
+  int32 page_size = 3;  // 0 — 200 (максимум)
+}
+
+message ListVacancyApplicationsResponse {
+  repeated ApplicationSummary items = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+  int32 total_count = 4;
+}
+
+message Application {
+  int64 id = 1;
+  int64 candidate_id = 2;
+  int64 vacancy_id = 3;
+  string vacancy_title = 4;  // знімок на момент подання
+  string company_name = 5;   // знімок на момент подання
+  ApplicationStatus status = 6;
+  optional int32 score = 7;  // 1..10; відсутнє — ще не оцінено
+  google.protobuf.Timestamp applied_at = 8;
+  google.protobuf.Timestamp closed_at = 9;
+  repeated StageChange history = 10;
+  Offer offer = 11;          // відсутній — оферу немає
+}
+
+message StageChange {
+  ApplicationStatus from_status = 1;  // UNSPECIFIED — перший запис (заявку подано)
+  ApplicationStatus to_status = 2;
+  google.protobuf.Timestamp changed_at = 3;
+  optional string changed_by = 4;
+  optional string note = 5;
+}
+
+message Offer {
+  recruitment.common.DecimalValue salary = 1;
+  string currency = 2;                     // ISO 4217: USD, EUR, UAH
+  recruitment.common.DateValue start_date = 3;
+  OfferStatus status = 4;
+  google.protobuf.Timestamp sent_at = 5;
+  google.protobuf.Timestamp responded_at = 6;
+}
+
+message ApplicationSummary {
+  int64 application_id = 1;
+  int64 candidate_id = 2;
+  string candidate_name = 3;
+  int64 vacancy_id = 4;
+  ApplicationStatus status = 5;
+  optional int32 score = 6;
+  google.protobuf.Timestamp applied_at = 7;
+  recruitment.common.DecimalValue offer_salary = 8;
+  OfferStatus offer_status = 9;            // UNSPECIFIED — оферу немає
+}
+
+message Candidate {
+  int64 id = 1;
+  string email = 2;
+  string full_name = 3;
+  optional string phone = 4;
+  CandidateSource source = 5;
+  CandidateProfile profile = 6;
+}
+
+message CandidateProfile {
+  optional string headline = 1;
+  optional string linked_in_url = 2;
+  recruitment.common.DecimalValue expected_salary = 3;
+  string currency = 4;
+  bool ready_to_relocate = 5;
+  int32 notice_period_days = 6;
+}
+
+enum ApplicationStatus {
+  APPLICATION_STATUS_UNSPECIFIED = 0;
+  APPLICATION_STATUS_APPLIED = 1;
+  APPLICATION_STATUS_SCREENING = 2;
+  APPLICATION_STATUS_INTERVIEW = 3;
+  APPLICATION_STATUS_OFFER = 4;
+  APPLICATION_STATUS_HIRED = 5;
+  APPLICATION_STATUS_REJECTED = 6;
+  APPLICATION_STATUS_WITHDRAWN = 7;
+}
+
+enum OfferStatus {
+  OFFER_STATUS_UNSPECIFIED = 0;
+  OFFER_STATUS_DRAFT = 1;
+  OFFER_STATUS_SENT = 2;
+  OFFER_STATUS_ACCEPTED = 3;
+  OFFER_STATUS_DECLINED = 4;
+  OFFER_STATUS_EXPIRED = 5;
+}
+
+enum CandidateSource {
+  CANDIDATE_SOURCE_UNSPECIFIED = 0;
+  CANDIDATE_SOURCE_WEBSITE = 1;
+  CANDIDATE_SOURCE_REFERRAL = 2;
+  CANDIDATE_SOURCE_LINKED_IN = 3;
+  CANDIDATE_SOURCE_JOB_BOARD = 4;
+  CANDIDATE_SOURCE_EVENT = 5;
+}

@@ -1,5 +1,4 @@
 using Recruitment.Grpc.Common;
-using Recruitment.ServiceDefaults.Grpc;
 using VacancyCatalog.Bll.Dtos;
 using VacancyCatalog.Grpc;
 // Псевдонім не «Domain»: усередині namespace VacancyCatalog.* це ім'я вже означає namespace VacancyCatalog.Domain.
