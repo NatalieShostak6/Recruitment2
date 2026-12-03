@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+// Shared types of the platform's gRPC contracts. Imported by catalog.proto and hiring.proto
+// (`import "recruitment/common.proto";`); the C# classes are generated once, in Recruitment.ServiceDefaults.
+package recruitment.common;
+
+option csharp_namespace = "Recruitment.Grpc.Common";
+
+// Exact decimal number (money) without binary floating-point rounding: value = units + nanos / 10^9.
+// Both parts carry the same sign: 5200.50 -> { units: 5200, nanos: 500000000 }; -1.25 -> { units: -1, nanos: -250000000 }.
+// Field numbers are part of the wire format and never change once published.
+message DecimalValue {
+  int64 units = 1;
+  sfixed32 nanos = 2;
+}
+
+// Calendar date without a time zone (e.g. the start date of an offer).
+message DateValue {
+  int32 year = 1;
+  int32 month = 2;
+  int32 day = 3;
+}

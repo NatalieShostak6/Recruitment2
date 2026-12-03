@@ -24,4 +24,22 @@
     <PackageReference Include="Serilog.Formatting.Compact" Version="3.0.0" />
   </ItemGroup>
 
+  <!-- Лаб. 06: дворівневий кеш (IMemoryCache → Redis) і gRPC-інфраструктура, спільні для всіх сервісів. -->
+  <ItemGroup>
+    <!-- IDistributedCache поверх Redis через Aspire: рядок підключення ConnectionStrings:redis, повторні спроби,
+         трасування команд Redis. Тягне за собою StackExchange.Redis (pub/sub для інвалідації L1). -->
+    <PackageReference Include="Aspire.StackExchange.Redis.DistributedCaching" Version="17.0.0" />
+    <!-- Серверний interceptor, AddGrpc, reflection (Development) — без генерації сервісів. -->
+    <PackageReference Include="Grpc.AspNetCore.Server" Version="2.85.0" />
+    <PackageReference Include="Grpc.AspNetCore.Server.Reflection" Version="2.85.0" />
+    <PackageReference Include="Google.Protobuf" Version="3.36.2" />
+    <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Спільні типи контрактів (гроші, дата). ProtoRoot="Protos" → ім'я файлу в дескрипторі "recruitment/common.proto"
+         збігається з рядком import у catalog.proto і hiring.proto. Класи генеруються ОДИН раз — тут. -->
+    <Protobuf Include="Protos\recruitment\common.proto" ProtoRoot="Protos" GrpcServices="None" />
+  </ItemGroup>
+
 </Project>
