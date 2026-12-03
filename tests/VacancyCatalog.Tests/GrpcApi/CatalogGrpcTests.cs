@@ -12,7 +12,7 @@ using VacancyCatalog.Bll.Services;
 using VacancyCatalog.Dal.Seeding;
 using VacancyCatalog.Domain.Exceptions;
 using VacancyCatalog.Grpc;
-using VacancyCatalog.Tests.Support;
+using Recruitment.Testing;
 using Model = VacancyCatalog.Domain.Entities;
 
 namespace VacancyCatalog.Tests.GrpcApi;

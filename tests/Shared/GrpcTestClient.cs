@@ -3,16 +3,18 @@ using Grpc.Core;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Mvc.Testing;
 
-namespace VacancyCatalog.Tests.Support;
+namespace Recruitment.Testing;
 
 /// <summary>
-/// gRPC-клієнт поверх TestServer (без мережі). Клієнтський код з catalog.proto генерує лише споживач (Aggregator),
+/// gRPC-клієнт поверх TestServer (без мережі). Спільний для тестів усіх сервісів (файл підключено посиланням).
+/// Клієнтський код з .proto генерує лише споживач (Aggregator),
 /// тож дескриптори методів тут створюються так само, як у згенерованому клієнті: повне ім'я сервісу, ім'я методу,
 /// protobuf-серіалізація повідомлень.
 /// </summary>
 public sealed class GrpcTestClient(GrpcChannel channel, string service)
 {
-    public static GrpcTestClient Create(WebApplicationFactory<Program> factory, string service)
+    public static GrpcTestClient Create<TEntryPoint>(WebApplicationFactory<TEntryPoint> factory, string service)
+        where TEntryPoint : class
     {
         var handler = new ResponseVersionHandler { InnerHandler = factory.Server.CreateHandler() };
         var channel = GrpcChannel.ForAddress("https://localhost", new GrpcChannelOptions { HttpHandler = handler });
