@@ -1,5 +1,7 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -8,7 +10,9 @@ using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using Recruitment.ServiceDefaults.Caching;
 using Recruitment.ServiceDefaults.Correlation;
+using Recruitment.ServiceDefaults.Grpc;
 using Recruitment.ServiceDefaults.Logging;
 using Serilog;
 using Serilog.Events;
@@ -96,6 +100,8 @@ public static class Extensions
                 .MinimumLevel.Override("Polly", LogEventLevel.Warning)
                 .MinimumLevel.Override("MongoDB", LogEventLevel.Warning)
                 .MinimumLevel.Override("Yarp", LogEventLevel.Information)
+                .MinimumLevel.Override("Grpc", LogEventLevel.Information)        // внутрішні Debug-логи gRPC (читання/запис кожного повідомлення)
+                .MinimumLevel.Override("StackExchange.Redis", LogEventLevel.Warning)
                 // Розділ "Serilog" з appsettings сервісу (якщо є) — точкові рівні й додаткові sinks (наприклад, File).
                 .ReadFrom.Configuration(builder.Configuration)
                 .ReadFrom.Services(services)
@@ -136,12 +142,15 @@ public static class Extensions
                 metrics.AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation()
-                    .AddMeter(builder.Environment.ApplicationName); // власні метрики сервісу (наприклад, Gateway)
+                    .AddMeter(builder.Environment.ApplicationName) // власні метрики сервісу (наприклад, Gateway)
+                    .AddMeter(CacheMetrics.MeterName)              // cache.hits, cache.misses, cache.hit_ratio… (Лаб. 06)
+                    .AddMeter(GrpcTelemetry.MeterName);            // rpc.server.duration, rpc.client.duration (Лаб. 06)
             })
             .WithTracing(tracing =>
             {
                 tracing.SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(samplingRatio)))
                     .AddSource(builder.Environment.ApplicationName) // власні spans через ActivitySource
+                    .AddSource(GrpcTelemetry.ActivitySourceName)    // клієнтські spans gRPC-викликів (Лаб. 06)
                     .AddSource(MongoDbActivitySource)               // команди MongoDB (Лаб. 04)
                     .AddAspNetCoreInstrumentation(tracing =>
                         // Exclude health check requests from tracing
@@ -149,6 +158,9 @@ public static class Extensions
                             !context.Request.Path.StartsWithSegments(HealthEndpointPath)
                             && !context.Request.Path.StartsWithSegments(AlivenessEndpointPath)
                     )
+                    // Клієнтські gRPC-виклики йдуть через HttpClient — їх фіксує ця ж інструментація (HTTP/2 POST
+                    // /catalog.CatalogService/GetVacancy); серверні — інструментація ASP.NET Core (атрибути rpc.* додає
+                    // GrpcServerInterceptor). Spans клієнта й сервера пов'язує заголовок traceparent.
                     .AddHttpClientInstrumentation()
                     // Microsoft.Data.SqlClient: і Dapper/ADO.NET (Лаб. 02), і EF Core (Лаб. 03).
                     .AddSqlClientInstrumentation();
@@ -194,8 +206,10 @@ public static class Extensions
         // See https://aka.ms/aspire/healthchecks for details before enabling these endpoints in non-development environments.
         if (app.Environment.IsDevelopment())
         {
-            // All health checks must pass for app to be considered ready to accept traffic after starting
-            app.MapHealthChecks(HealthEndpointPath);
+            // All health checks must pass for app to be considered ready to accept traffic after starting.
+            // Відповідь — JSON з усіма перевірками та їх даними (зокрема статистикою кешу, Лаб. 06); HTTP-статус той
+            // самий, що й типово: Healthy/Degraded → 200, Unhealthy → 503.
+            app.MapHealthChecks(HealthEndpointPath, new HealthCheckOptions { ResponseWriter = WriteHealthJsonAsync });
 
             // Only health checks tagged with the "live" tag must pass for app to be considered alive
             app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
@@ -206,4 +220,27 @@ public static class Extensions
 
         return app;
     }
+
+    private static Task WriteHealthJsonAsync(HttpContext context, HealthReport report)
+    {
+        context.Response.ContentType = "application/json; charset=utf-8";
+        return context.Response.WriteAsync(JsonSerializer.Serialize(new
+        {
+            status = report.Status.ToString(),
+            totalDurationMs = Math.Round(report.TotalDuration.TotalMilliseconds, 1),
+            checks = report.Entries.Select(entry => new
+            {
+                name = entry.Key,
+                status = entry.Value.Status.ToString(),
+                description = entry.Value.Description,
+                durationMs = Math.Round(entry.Value.Duration.TotalMilliseconds, 1),
+                data = entry.Value.Data.Count == 0 ? null : entry.Value.Data,
+            }),
+        }, HealthJson));
+    }
+
+    private static readonly JsonSerializerOptions HealthJson = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
 }
