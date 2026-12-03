@@ -1,39 +1,42 @@
-# Recruitment — мікросервісна платформа на .NET Aspire (Практичне заняття №5)
+# Recruitment — gRPC-виклики та кешування в мікросервісній платформі (Практичне заняття №6)
 
-**Тема:** побудова мікросервісної платформи з використанням .NET Aspire, OpenTelemetry для трасування та Serilog для структурованого логування.
+**Тема:** gRPC-виклики та кешування у мікросервісній архітектурі.
 
-**Що це:** три мікросервіси з Лаб. 02–04 об'єднано в одну платформу. Нові компоненти платформи:
+**Що це:** платформа з Лаб. 05 (три мікросервіси, Gateway на YARP, Aggregator, .NET Aspire). У цій роботі додано:
 
-* **ServiceDefaults** — спільні Serilog, OpenTelemetry, CorrelationId, health checks і service discovery;
-* **API Gateway** на YARP — єдина точка входу `http://localhost:5000`;
-* **Aggregator** — збирає картку заявки з трьох сервісів паралельно й повертає часткову відповідь, якщо якийсь сервіс недоступний.
+* **дворівневий кеш** у спільних ServiceDefaults: L1 — `IMemoryCache` з `SizeLimit`, L2 — Redis через Aspire, інвалідація L1 між екземплярами через Redis pub/sub. Кеш підключено в **Vacancy Catalog** (довідникові дані, Лаб. 03) і **Talent Profiles** (Лаб. 04), а **Aggregator** кешує в Redis зібрані відповіді;
+* **gRPC-контракти** (`.proto`) і **gRPC-сервіси** в усіх трьох мікросервісах — поруч із REST, на тих самих портах (HTTP/2 через ALPN);
+* **Aggregator на gRPC:** згенеровані клієнти з `AddGrpcClient` і service discovery, паралельні виклики `Task.WhenAll`, часткові відповіді, deadline і retry на рівні каналу;
+* **обсервабіліті:** gRPC-spans клієнта й сервера в одному trace, interceptor-логування, метрики `cache.hits` / `cache.misses` / `rpc.*.duration`, CorrelationId у метаданих gRPC.
 
-Усе разом із контейнерами SQL Server і MongoDB запускається однією командою через AppHost. В Aspire Dashboard один запит простежується через усі сервіси: за TraceId і за CorrelationId.
+Усе запускається однією командою через AppHost. Redis — ще один контейнер поруч із SQL Server і MongoDB.
 
 > Попередні роботи в тому самому рішенні:
 > Лаб. 01 — [docs/lab01-databases.md](docs/lab01-databases.md);
 > Лаб. 02 (Hiring API, ADO.NET + Dapper) — [docs/lab02-hiring-api.md](docs/lab02-hiring-api.md);
 > Лаб. 03 (Vacancy Catalog API, EF Core) — [docs/lab03-vacancy-catalog.md](docs/lab03-vacancy-catalog.md);
-> Лаб. 04 (Talent Profiles API, Clean Architecture + CQRS + MongoDB) — [docs/lab04-talent-profiles.md](docs/lab04-talent-profiles.md).
+> Лаб. 04 (Talent Profiles API, Clean Architecture + CQRS + MongoDB) — [docs/lab04-talent-profiles.md](docs/lab04-talent-profiles.md);
+> Лаб. 05 (платформа на .NET Aspire: ServiceDefaults, Gateway, Aggregator) — [docs/lab05-aspire-platform.md](docs/lab05-aspire-platform.md).
 
 ---
 
 ## Зміст
 
 1. [Швидкий старт](#1-швидкий-старт)
-2. [Архітектура платформи](#2-архітектура-платформи)
-3. [Частина 1. Структура рішення, залежності, пакети](#3-частина-1-структура-рішення-залежності-пакети)
-4. [Частина 2. AppHost — оркестрація](#4-частина-2-apphost--оркестрація)
-5. [Частина 3. Інтеграція наявних мікросервісів](#5-частина-3-інтеграція-наявних-мікросервісів)
-6. [Частина 4. ServiceDefaults](#6-частина-4-servicedefaults)
-7. [Частина 5. API Gateway на YARP](#7-частина-5-api-gateway-на-yarp)
-8. [Частина 6. Aggregator](#8-частина-6-aggregator)
-9. [Частина 7. Тестування та моніторинг](#9-частина-7-тестування-та-моніторинг)
-10. [Автоматичні тести](#10-автоматичні-тести)
-11. [Що здається](#11-що-здається)
-12. [Робота з Git](#12-робота-з-git)
+2. [Що змінилося в платформі](#2-що-змінилося-в-платформі)
+3. [Частина 1. Інфраструктура й залежності](#3-частина-1-інфраструктура-й-залежності)
+4. [Частина 2. Локальне кешування (L1)](#4-частина-2-локальне-кешування-l1)
+5. [Частина 3. Redis і дворівневий кеш](#5-частина-3-redis-і-дворівневий-кеш)
+6. [Частина 4. gRPC-контракти й сервіси](#6-частина-4-grpc-контракти-й-сервіси)
+7. [Частина 5. Aggregator на gRPC](#7-частина-5-aggregator-на-grpc)
+8. [Частина 6. Обсервабіліті](#8-частина-6-обсервабіліті)
+9. [Порівняння HTTP і gRPC](#9-порівняння-http-і-grpc)
+10. [Самоперевірка](#10-самоперевірка)
+11. [Автоматичні тести](#11-автоматичні-тести)
+12. [Що здається і робота з Git](#12-що-здається-і-робота-з-git)
 13. [Відповідність критеріям приймання](#13-відповідність-критеріям-приймання)
 14. [Відповіді на контрольні питання](#14-відповіді-на-контрольні-питання)
+15. [Примітки й обмеження](#15-примітки-й-обмеження)
 
 ---
 
@@ -41,652 +44,725 @@
 
 ### 1.1. Вимоги
 
-| Що | Версія | Перевірка |
-|---|---|---|
-| .NET SDK | 10.0 | `dotnet --list-sdks` |
-| Docker Desktop | запущений **заздалегідь** | `docker info` |
-| Довірений dev-сертифікат HTTPS | — | `dotnet dev-certs https --trust` (один раз) |
-| Git Bash і curl | будь-які | для [scripts/demo-lab05.sh](scripts/demo-lab05.sh) |
+Ті самі, що в Лаб. 05 ([docs/lab05-aspire-platform.md §1](docs/lab05-aspire-platform.md#1-швидкий-старт)): .NET 10 SDK, **запущений** Docker Desktop, довірений dev-сертифікат (`dotnet dev-certs https --trust`), паролі SQL Server і MongoDB у user secrets AppHost. Для Redis нічого налаштовувати не треба: пароль Aspire генерує сам.
 
-### 1.2. Паролі баз даних (один раз)
-
-Паролі SQL Server і MongoDB — це **параметри-секрети** AppHost (`sql-password`, `mongo-password`). У коді й у репозиторії їх немає. Задайте їх у user secrets AppHost:
+### 1.2. Запуск
 
 ```bash
-dotnet user-secrets set "Parameters:sql-password"   "<складний пароль: A-z, 0-9, символ, ≥ 8>" --project src/Recruitment.AppHost
-dotnet user-secrets set "Parameters:mongo-password" "<пароль>"                                  --project src/Recruitment.AppHost
-```
-
-Якщо цього не зробити, Dashboard під час першого запуску сам попросить ввести значення. Пароль має лишатися тим самим між запусками. Дані зберігаються в постійних томах (`WithDataVolume`), а облікові записи контейнер створює лише під час першої ініціалізації тому.
-
-### 1.3. Запуск однією командою
-
-```bash
-git clone https://github.com/NatalieShostak6/Recruitment2.git
-cd Recruitment2
-git checkout lab-05
 dotnet run --project src/Recruitment.AppHost
 ```
 
-У консолі з'явиться посилання на **Aspire Dashboard** (`https://localhost:17121/login?t=…`). Ресурси стартують у такому порядку:
+AppHost піднімає контейнери SQL Server, MongoDB і **Redis** (з томами даних), три мікросервіси, Aggregator і Gateway (`http://localhost:5000`). Адресу Dashboard друкує консоль. Сервіси стартують після Redis (`WaitFor`), тож у Dashboard ресурс `redis` — Running, а health check `cache` кожного сервісу — Healthy.
 
-1. `sql`, `mongo`;
-2. бази `HiringDb`, `VacancyCatalogDb`, `TalentProfilesDb`;
-3. `recruitment-api`, `vacancy-catalog-api`, `talent-profiles-api`;
-4. `aggregator`;
-5. `gateway`.
+### 1.3. Демонстрація ([scripts/demo-lab06.sh](scripts/demo-lab06.sh), Git Bash)
 
-Кожен ресурс чекає, поки попередні стануть *Healthy*. На тестовій машині повторний старт (тома вже наповнені) зайняв близько 30 с, від команди до першої успішної картки через Gateway.
+| Команда | Що показує | Результат прогону |
+|---|---|---|
+| `bash scripts/demo-lab06.sh` | кеш каталогу (MISS → HIT-L1), інвалідація після PUT, Aggregator через gRPC, кеш агрегатів (MISS → HIT-L2 → BYPASS → STALE), gRPC NOT_FOUND → 404, health | [docs/lab06/demo-output.txt](docs/lab06/demo-output.txt) |
+| `bash scripts/demo-lab06.sh l2` | запис у L1 прострочено (30 с), у Redis він ще є → HIT-L2 | [docs/lab06/l2-output.txt](docs/lab06/l2-output.txt) |
+| `bash scripts/demo-lab06.sh redis` | `docker stop` Redis → сервіси відповідають далі, health = Degraded; `docker start` → відкладені інвалідації виконано, Healthy | [docs/lab06/redis-down-output.txt](docs/lab06/redis-down-output.txt) |
+| `bash scripts/demo-lab06.sh bench 100` | HTTP проти gRPC: 100 послідовних запитів картки кожним транспортом | [docs/lab06/bench-http-vs-grpc.txt](docs/lab06/bench-http-vs-grpc.txt) |
+| `bash scripts/demo-lab06.sh load 300 20` | те саме під навантаженням: 20 паралельних клієнтів | [docs/lab06/load-http-vs-grpc.txt](docs/lab06/load-http-vs-grpc.txt) |
 
-Точка входу для клієнта — **`http://localhost:5000`** (Gateway). `GET /` повертає перелік маршрутів.
+Кожен запит скрипта має власний `X-Correlation-Id`. За ним відповідні записи знаходяться в Dashboard (Structured logs, Traces) і у файлових логах `src/<сервіс>/logs/*.json` — з них зібрано [логи-докази](#10-самоперевірка).
 
-### 1.4. Демонстрація
-
-```bash
-bash scripts/demo-lab05.sh            # маршрути, GET до кожного сервісу, POST/PUT/DELETE, агрегація, 404, обхід Gateway
-# зупинити talent-profiles-api в Dashboard (кнопка Stop), потім:
-bash scripts/demo-lab05.sh partial    # часткова відповідь Aggregator
-```
-
-Справжній вивід обох режимів лежить у [docs/lab05/demo-output.txt](docs/lab05/demo-output.txt) і [docs/lab05/partial-output.txt](docs/lab05/partial-output.txt).
-
-### 1.5. Тести
+### 1.4. Тести
 
 ```bash
-dotnet test     # 210 тестів: 35 (Лаб. 02) + 60 (Лаб. 03) + 93 (Лаб. 04) + 22 (платформа Лаб. 05); потрібен Docker (Testcontainers)
+dotnet test Recruitment.sln     # 300 тестів; Docker потрібен для Testcontainers (SQL Server, MongoDB, Redis)
 ```
 
 ---
 
-## 2. Архітектура платформи
+## 2. Що змінилося в платформі
 
-```mermaid
-flowchart TB
-    client([Клієнт]) -->|http://localhost:5000| gw["gateway<br/>YARP · генерує X-Correlation-Id"]
-    gw -->|/api/aggregator/**| agg["aggregator<br/>Task.WhenAll"]
-    gw -->|/api/candidates/**, /api/applications/**,<br/>/api/hiring/vacancies/**| hiring
-    gw -->|/api/vacancies/**, /api/companies/**, /api/skills/**| catalog
-    gw -->|/api/resumes/**, /api/interview-notes/**| talent
-    agg -.->|HiringClient| hiring
-    agg -.->|CatalogClient| catalog
-    agg -.->|TalentProfilesClient| talent
-    hiring["recruitment-api<br/>Лаб. 02 · Hiring<br/>ADO.NET + Dapper"] --> hdb[(SQL Server<br/>HiringDb)]
-    catalog["vacancy-catalog-api<br/>Лаб. 03 · Vacancy Catalog<br/>EF Core"] --> cdb[(SQL Server<br/>VacancyCatalogDb)]
-    talent["talent-profiles-api<br/>Лаб. 04 · Talent Profiles<br/>Clean Architecture + CQRS"] --> mdb[(MongoDB<br/>talent_profiles)]
-    subgraph observability [Aspire Dashboard]
-      otlp[Traces · Structured logs · Metrics]
-    end
-    gw & agg & hiring & catalog & talent -. OTLP .-> otlp
+```
+                         REST (HTTP/1.1 або HTTP/2)
+  клієнт ──► Gateway :5000 ──────────────────────────────► recruitment-api      (Hiring, SQL Server)
+                 │                                          vacancy-catalog-api (Catalog, SQL Server) ◄─┐
+                 │                                          talent-profiles-api (Talent, MongoDB)       │
+                 ▼                                                    ▲  ▲  ▲                           │
+             aggregator ── gRPC (HTTP/2, по одному каналу на сервіс) ─┘  │  │                           │
+                 │                                                       │  │                           │
+                 └──────────────► Redis ◄─────────────────────────────────┴──┴── L2 кешу + канал pub/sub ┘
+                                 (L2: catalog:*, talent:*, aggregator:*;  recruitment:cache:invalidations)
 ```
 
-Методичка називає сервіси orders/catalog/reviews. У темі «Recruitment» їм відповідають такі сервіси:
-
-| У методичці | Тут (ім'я ресурсу = логічне ім'я для service discovery) | Лаб. | Дані |
+| Сервіс | Що кешує (L1 / L2) | Інвалідація | gRPC-методи |
 |---|---|---|---|
-| `orders-api` (Замовлення) | **`recruitment-api`** — заявки кандидатів, етапи, офери, найм | 02 | SQL Server `HiringDb`, ADO.NET + Dapper |
-| `catalog-api` (Каталог) | **`vacancy-catalog-api`** — компанії, вакансії, навички | 03 | SQL Server `VacancyCatalogDb`, EF Core |
-| `reviews-api` (Відгуки) | **`talent-profiles-api`** — резюме й нотатки співбесід («відгуки» інтерв'юерів) | 04 | MongoDB `talent_profiles` |
-| «повна картка замовлення» | **картка заявки**: заявка + кандидат + актуальна вакансія + співбесіди + резюме + збіг навичок | 05 | — |
-
-Сервіси не мають прямих залежностей один від одного. Ідентифікатори узгоджені з Лаб. 01: `VacancyId` у HiringDb збігається з Id у VacancyCatalogDb, а `applicationId` нотаток у MongoDB — з Id заявок у HiringDb. Саме тому Aggregator може поєднати дані трьох баз.
+| **vacancy-catalog-api** | картка вакансії (5 хв + sliding 1 хв / 30 хв), сторінки списку вакансій (30 с / 2 хв), довідник навичок (10 хв / 1 год, пріоритет High), прогрівання на старті | синхронно після запису: ключ картки, версія сімейства списків; pub/sub | `GetVacancy`, `GetVacanciesByIds`, `ListSkills` |
+| **talent-profiles-api** | статистика співбесід за вакансіями (30 с / 5 хв), нотатки співбесід заявки — на рівні gRPC (30 с / 5 хв) | MediatR pipeline behavior після команд нотаток | `ListApplicationInterviews`, `GetResume`, `GetInterviewStats` |
+| **recruitment-api** | — (свідомо: статуси заявок змінюються постійно, кандидати — персональні дані) | **публікує** події змін заявок для Aggregator | `GetApplication`, `GetCandidate`, `ListVacancyApplications` |
+| **aggregator** | картка заявки й воронка вакансії — лише Redis, 30 с; часткові відповіді не кешуються | слухає pub/sub усіх трьох сервісів | — (gRPC-клієнт) |
 
 ---
 
-## 3. Частина 1. Структура рішення, залежності, пакети
+## 3. Частина 1. Інфраструктура й залежності
 
-Рішення [Recruitment.sln](Recruitment.sln) вже мало AppHost і ServiceDefaults з Лаб. 02–04. Тепер у ньому також є Gateway, Aggregator і тести платформи. Попередні роботи жили в `src/`, тому структуру збережено: папка `src/` відіграє роль `Services/` з методички.
+### 3.1. Пакети
 
-```
-src/
-  Recruitment.AppHost/          оркестратор (лише конфігурація, без бізнес-логіки)
-  Recruitment.ServiceDefaults/  спільні налаштування: Serilog, OpenTelemetry, CorrelationId, health checks
-  Recruitment.ApiGateway/       НОВИЙ: YARP-шлюз
-  Recruitment.Aggregator/       НОВИЙ: Aggregator Pattern (Web API з контролерами)
-  Recruitment.Api/ (+ Bll, Dal, Domain)                          Лаб. 02  → recruitment-api
-  VacancyCatalog.Api/ (+ Bll, Dal, Domain)                       Лаб. 03  → vacancy-catalog-api
-  TalentProfiles.WebApi/ (+ Application, Infrastructure, Domain) Лаб. 04  → talent-profiles-api
-tests/
-  Recruitment.Platform.Tests/   НОВИЙ: тести платформи (§10)
-  Recruitment.Tests/, VacancyCatalog.Tests/, TalentProfiles.Tests/
-```
+| Проєкт | Пакети | Навіщо |
+|---|---|---|
+| [Recruitment.ServiceDefaults](src/Recruitment.ServiceDefaults/Recruitment.ServiceDefaults.csproj) | `Aspire.StackExchange.Redis.DistributedCaching` 17.0.0, `Grpc.AspNetCore.Server` 2.85.0, `Grpc.AspNetCore.Server.Reflection` 2.85.0, `Google.Protobuf`, `Grpc.Tools` | спільні для всіх сервісів: дворівневий кеш, gRPC-interceptors, reflection, спільний `common.proto` |
+| три мікросервіси | `Grpc.AspNetCore` 2.85.0 | gRPC-сервер і генерація серверного коду з `.proto` |
+| [Recruitment.Aggregator](src/Recruitment.Aggregator/Recruitment.Aggregator.csproj) | `Grpc.Net.ClientFactory` 2.85.0, `Grpc.Tools` (+ Redis і Protobuf через ServiceDefaults) | `AddGrpcClient`, генерація клієнтів |
+| [Recruitment.AppHost](src/Recruitment.AppHost/Recruitment.AppHost.csproj) | `Aspire.Hosting.Redis` | контейнер Redis |
 
-**Залежності односпрямовані.** [AppHost](src/Recruitment.AppHost/Recruitment.AppHost.csproj) посилається на всі п'ять запускних проєктів (`ReferenceOutputAssembly="false"`: їх треба лише збирати й запускати, а не підключати як бібліотеки). Кожен сервіс, Gateway і Aggregator посилаються тільки на ServiceDefaults. Про AppHost жоден сервіс не знає. Адреси інших сервісів ніде не прописані: Gateway і Aggregator звертаються до них за логічними іменами (`https+http://recruitment-api`).
+`Microsoft.Extensions.Caching.Memory` окремо не встановлюється: це частина спільного фреймворку ASP.NET Core (`Microsoft.AspNetCore.App`), на який посилаються всі веб-проєкти.
 
-**Пакети:**
-
-| Проєкт | Пакети |
-|---|---|
-| AppHost | `Aspire.Hosting.AppHost`, `Aspire.Hosting.Dotnet`, `Aspire.Hosting.SqlServer`, `Aspire.Hosting.MongoDB` (17.0.0) |
-| ServiceDefaults | `Serilog.AspNetCore`, `Serilog.Enrichers.Environment`, `Serilog.Enrichers.Thread`, `Serilog.Formatting.Compact`; `OpenTelemetry.Exporter.OpenTelemetryProtocol`, `.Extensions.Hosting`, `.Instrumentation.AspNetCore`, `.Instrumentation.Http`, `.Instrumentation.Runtime`, `.Instrumentation.SqlClient` (усі OpenTelemetry — 1.21.0, одна версія); з шаблону — `Microsoft.Extensions.ServiceDiscovery`, `Microsoft.Extensions.Http.Resilience` |
-| ApiGateway | `Yarp.ReverseProxy` 2.3.0, `Microsoft.Extensions.ServiceDiscovery.Yarp` 10.10.0 |
-| Aggregator | `Swashbuckle.AspNetCore` (HTTP-клієнти, resilience й service discovery приходять з ServiceDefaults) |
-| Мікросервіси Лаб. 02–04 | нових пакетів немає, лише посилання на ServiceDefaults |
-
-**MongoDB-трасування без додаткового пакета.** Методичка пропонує `MongoDB.Driver.Core.Extensions.DiagnosticSources` і `DiagnosticsActivityEventSubscriber`, але цей пакет потрібен для драйвера 2.x. Лаб. 04 використовує **MongoDB.Driver 3.14**, у якому OpenTelemetry-інструментація вбудована (ActivitySource `MongoDB.Driver`, атрибути `db.system.name`, `db.query.text`). Тож ServiceDefaults достатньо викликати `AddSource("MongoDB.Driver")`, а Infrastructure Лаб. 04 змінювати не треба. Тест [DatabaseTracingTests](tests/Recruitment.Platform.Tests/ServiceDefaults/DatabaseTracingTests.cs) перевіряє це на справжньому MongoDB (§10).
-
-**Контрольна точка:** `dotnet build Recruitment.sln` проходить без помилок і без попереджень.
-
----
-
-## 4. Частина 2. AppHost — оркестрація
-
-[AppHost.cs](src/Recruitment.AppHost/AppHost.cs):
-
-```csharp
-var sqlPassword   = builder.AddParameter("sql-password", secret: true);
-var mongoPassword = builder.AddParameter("mongo-password", secret: true);
-
-var sql = builder.AddSqlServer("sql", sqlPassword).WithDataVolume();
-var hiringDb  = sql.AddDatabase("HiringDb");                 // Лаб. 02
-var catalogDb = sql.AddDatabase("VacancyCatalogDb");         // Лаб. 03
-var mongo = builder.AddMongoDB("mongo", password: mongoPassword).WithDataVolume();
-var talentProfilesDb = mongo.AddDatabase("TalentProfilesDb", databaseName: "talent_profiles"); // Лаб. 04
-
-var hiring  = builder.AddDotnetProject("recruitment-api", "../Recruitment.Api/Recruitment.Api.csproj")
-    .WithReference(hiringDb).WaitFor(hiringDb).WithHttpHealthCheck("/health") …;
-var catalog = …("vacancy-catalog-api", …).WithReference(catalogDb).WaitFor(catalogDb) …;
-var talent  = …("talent-profiles-api", …).WithReference(talentProfilesDb).WaitFor(talentProfilesDb) …;
-
-var aggregator = builder.AddDotnetProject("aggregator", "../Recruitment.Aggregator/Recruitment.Aggregator.csproj")
-    .WithReference(hiring).WithReference(catalog).WithReference(talent)
-    .WaitFor(hiring).WaitFor(catalog).WaitFor(talent) …;
-
-builder.AddDotnetProject("gateway", "../Recruitment.ApiGateway/Recruitment.ApiGateway.csproj")
-    .WithEndpoint("http", endpoint => endpoint.Port = 5000)    // фіксований порт
-    .WithExternalHttpEndpoints()
-    .WithReference(hiring).WithReference(catalog).WithReference(talent).WithReference(aggregator)
-    .WaitFor(aggregator) …;
-```
-
-* **Aspire 17:** `AddDotnetProject(name, path)` замінив `AddProject<Projects.X>()` з методички. Суть та сама.
-* **Рядки підключення.** Імена баз (`HiringDb`, `VacancyCatalogDb`, `TalentProfilesDb`) збігаються з іменами рядків підключення, які сервіси читали ще в Лаб. 02–04. Aspire передає їх як `ConnectionStrings__HiringDb` тощо, тож код сервісів не змінився. Резервні рядки для запуску без Aspire лишилися в `appsettings*.json` кожного сервісу.
-* **Ініціалізація баз** — механізмами попередніх робіт, які вмикають змінні оточення з AppHost:
-  * HiringDb — скрипти Лаб. 01;
-  * VacancyCatalogDb — міграції EF Core і сідінг;
-  * MongoDB — колекції з JSON Schema, індекси й сідінг.
-
-  Усі три механізми ідемпотентні, тому повторний запуск на наповненому томі безпечний.
-* **Тома.** `WithDataVolume()` зберігає дані між запусками. Перевірка: після видалення контейнерів і нового старту кандидат 1 мав той самий `createdAt` (`2026-11-28T21:31:44.167`), тобто дані не створювалися заново.
-* **Health checks.** `WithHttpHealthCheck("/health")` у кожного проєкту: Dashboard показує стан *Healthy*, а `WaitFor` чекає саме здорового стану.
-* **Перезапуск.** У режимі розробки Aspire не має політики автоматичного перезапуску: сервіс, що впав, запускають кнопкою в Dashboard (політики перезапуску — Лаб. 10, Kubernetes).
-* **WithReplicas.** Додаткове завдання не вмикалося свідомо. Кожен із трьох сервісів на старті мігрує й наповнює свою базу, і дві репліки робили б це одночасно. Політику балансування для кластера каталогу (`RoundRobin`) налаштовано в Gateway (§7.1).
-
-**Контрольна точка:** після `dotnet run --project src/Recruitment.AppHost` у Dashboard усі ресурси мають стан *Running* / *Healthy*: контейнери `sql` і `mongo`, три бази, три сервіси, `aggregator` і `gateway`.
-
----
-
-## 5. Частина 3. Інтеграція наявних мікросервісів
-
-**У коді сервісів Лаб. 02–04 змінено лише `Program.cs` і конфігурацію логування.** Шари BLL/DAL/Domain/Application/Infrastructure не змінено (`git diff --stat main..lab-05`):
-
-```
- src/Recruitment.Api/Program.cs                              |  7 ++--
- src/Recruitment.Api/appsettings.json, appsettings.Development.json
- src/Recruitment.Api/Infrastructure/CorrelationIdMiddleware.cs          (видалено)
- src/VacancyCatalog.Api/Program.cs                           | 20 +++--------
- src/VacancyCatalog.Api/appsettings.json
- src/VacancyCatalog.Api/Infrastructure/CorrelationIdMiddleware.cs       (видалено)
- src/TalentProfiles.WebApi/Program.cs                        | 19 +++-------
- src/TalentProfiles.WebApi/appsettings.json
- src/TalentProfiles.WebApi/Http/CorrelationIdMiddleware.cs              (видалено)
- 10 files changed, 38 insertions(+), 203 deletions(-)
-```
-
-Що саме змінилося:
-
-* **3.1. ServiceDefaults.** `builder.AddServiceDefaults()` і `app.MapDefaultEndpoints()` (`/health`, `/alive`) були в сервісах ще з попередніх робіт. Змінилося інше:
-  * власна конфігурація Serilog Лаб. 03–04 (`ClearProviders` + `AddSerilog` + `UseSerilogRequestLogging`) і `AddSimpleConsole` Лаб. 02 дублювали ServiceDefaults, тож їх **видалено**;
-  * три однакові локальні `CorrelationIdMiddleware` замінено **спільним** з ServiceDefaults. У `Program.cs` змінився лише `using`: рядок `app.UseMiddleware<CorrelationIdMiddleware>()` лишився тим самим, ProblemDetails так само отримують `correlationId`.
-* **3.2. Бази даних.** Рядки підключення читаються стандартно: `GetConnectionString("HiringDb")` / `("VacancyCatalogDb")` / `("TalentProfilesDb")`. Резервні рядки лишилися в `appsettings.json`.
-* **3.3. Бізнес-події** сервіси логували ще з попередніх робіт структурованими властивостями:
-  * `Application {ApplicationId}: {PreviousStatus} -> {CurrentStatus}`, `Candidate {CandidateId} created` (Лаб. 02);
-  * `Vacancy {VacancyId} published`, `Company {CompanyId} ({Slug}) created` (Лаб. 03);
-  * `Handled {RequestName} in {ElapsedMs} ms` з pipeline MediatR (Лаб. 04; персональні дані не логуються).
-
-  Тепер до кожного такого запису автоматично додаються ServiceName, CorrelationId, TraceId і SpanId. Власні spans через Activity API створює Aggregator (§8.2): так бізнес-операцію видно в trace, а код сервісів лишається незмінним, як вимагає контрольна точка.
-* **3.4. Ендпоінти** вже мали префікс `/api/{domain}`, коректні HTTP-методи, Swagger і ProblemDetails (400/404/409/500). Єдиний збіг імен: `/api/vacancies` є і в Hiring (локальна копія довідника), і в каталозі. Gateway розводить їх маршрутом із transform (§7.1).
-* **Конфігурація логування** ([приклад](src/VacancyCatalog.Api/appsettings.json)). У розділі `Serilog` сервісів лишилося тільки специфічне для сервісу: File sink і точкові рівні. Наприклад, `Microsoft.EntityFrameworkCore.Database.Command: Information` (SQL у Development, Лаб. 03) чи `MongoDB.Command: Debug` (Лаб. 04).
-
-**Контрольна точка:** diff не містить змін бізнес-логіки. Усі старі тести (35 + 60 + 93) проходять без змін.
-
----
-
-## 6. Частина 4. ServiceDefaults
-
-[Extensions.cs](src/Recruitment.ServiceDefaults/Extensions.cs) · [CorrelationIdMiddleware.cs](src/Recruitment.ServiceDefaults/Correlation/CorrelationIdMiddleware.cs) · [CorrelationIdHandler.cs](src/Recruitment.ServiceDefaults/Correlation/CorrelationIdHandler.cs) · [ActivityEnricher.cs](src/Recruitment.ServiceDefaults/Logging/ActivityEnricher.cs)
-
-```csharp
-public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
-{
-    builder.AddSerilogLogging();            // 4.1
-    builder.ConfigureOpenTelemetry();       // 4.3
-    builder.AddDefaultHealthChecks();
-    builder.Services.AddServiceDiscovery();
-    builder.Services.AddHttpContextAccessor();
-    builder.Services.AddTransient<CorrelationIdHandler>();
-    builder.Services.ConfigureHttpClientDefaults(http =>
-    {
-        http.AddStandardResilienceHandler();
-        http.AddServiceDiscovery();
-        http.AddHttpMessageHandler<CorrelationIdHandler>();   // 4.2
-    });
-    return builder;
-}
-```
-
-### 6.1. Serilog — структуровані логи
-
-* Serilog — основний провайдер. Стандартні провайдери (`ClearProviders`) прибрано, щоб вивід не дублювався. Записи йдуть далі через `writeToProviders: true` у провайдер OpenTelemetry, а звідти по OTLP — у вкладку **Structured logs** Dashboard. Тому в Dashboard можна шукати за властивостями: `CorrelationId`, `ApplicationId`, `ServiceName` тощо.
-* Enrichers:
-  * `ServiceName` — ім'я ресурсу Aspire з `OTEL_SERVICE_NAME`;
-  * `Environment`;
-  * `MachineName`, `ThreadId`;
-  * `TraceId`, `SpanId` — власний [ActivityEnricher](src/Recruitment.ServiceDefaults/Logging/ActivityEnricher.cs);
-  * `CorrelationId`, `UserId`, `RequestPath` — через `LogContext` з middleware.
-* Рівні: **Debug у Development, Information у Production**. Шумна інфраструктура обмежена до Warning: `Microsoft.AspNetCore`, `Microsoft.EntityFrameworkCore`, `System.Net.Http.HttpClient`, `Polly`, `MongoDB`. Розділ `Serilog` в appsettings сервісу може перевизначити будь-який рівень і додати sinks.
-* Sinks:
-  * Console з `CompactJsonFormatter` — JSON у вкладці Console logs;
-  * File `logs/<сервіс>-YYYYMMDD.json` (тека в `.gitignore`).
-
-  Зразок справжнього запису:
+**HTTP/2 для gRPC.** Кожен сервіс обслуговує і REST (через Gateway), і gRPC на тих самих HTTPS-портах. Для цього endpoint Kestrel працює в режимі `Http1AndHttp2`, і протокол узгоджується через ALPN ([приклад](src/VacancyCatalog.Api/appsettings.json)):
 
 ```json
-{"@t":"2026-11-28T21:32:07.77Z","@mt":"Request started {Method} {Path}{QueryString} from {ClientIp}","@tr":"68bab8cd7ab8a50e20f6b78afe18a5cb","@sp":"a93f2414f340e4c8",
- "Method":"GET","Path":"/api/aggregator/applications/1/full","ClientIp":"::1","SourceContext":"Recruitment.ServiceDefaults.Correlation.CorrelationIdMiddleware",
- "UserId":"anonymous","CorrelationId":"lab05-demo-card-1","ServiceName":"aggregator","Environment":"Development","MachineName":"DESKTOP-U3GORD0","ThreadId":19,
- "TraceId":"68bab8cd7ab8a50e20f6b78afe18a5cb","SpanId":"a93f2414f340e4c8"}
+"Kestrel": { "EndpointDefaults": { "Protocols": "Http1AndHttp2" } }
 ```
 
-### 6.2. CorrelationId
+### 3.2. Redis в AppHost ([AppHost.cs](src/Recruitment.AppHost/AppHost.cs))
 
-Middleware працює так:
+```csharp
+var redis = builder.AddRedis("redis").WithDataVolume();          // кеш переживає перезапуск AppHost
 
-1. Бере заголовок `X-Correlation-Id`. Довіряє лише безпечному значенню (`^[A-Za-z0-9._-]{1,64}$`), щоб у логи не потрапило шкідливе введення (log injection).
-2. Якщо заголовка немає або значення небезпечне, генерує **новий GUID**, записує його в `Request.Headers` (звідти його беруть YARP і `CorrelationIdHandler`) і логує цей факт для аудиту.
-3. Кладе CorrelationId у `LogContext` і в тег span-а `correlation.id`.
-4. Повертає його в заголовку відповіді. Заголовок ставиться в `OnStarting`, тож навіть після YARP, який копіює заголовки відповіді сервісу, значення одне.
-5. Логує межі запиту: `Request started …` / `Request finished … with {StatusCode} in {ElapsedMs} ms`. Health checks не логуються.
+var catalog = builder.AddDotnetProject("vacancy-catalog-api", "...")
+    .WithReference(catalogDb).WaitFor(catalogDb)
+    .WithReference(redis).WaitFor(redis)                         // ConnectionStrings__redis — в appsettings адреси немає
+    .WithEnvironment("Caching__WarmUp__Enabled", "true");
+// так само recruitment-api, talent-profiles-api і aggregator
+```
 
-`CorrelationIdHandler` додає той самий id у **кожен вихідний** HttpClient-запит, лише один раз, навіть коли resilience-handler повторює запит.
+### 3.3. `.proto`-файли
 
-**CorrelationId ≠ TraceId.** CorrelationId створює й передає сам застосунок: це бізнес-ідентифікатор звернення, його можна назвати підтримці, а клієнт може передати власний. TraceId генерує OpenTelemetry для технічного трасування.
+| Файл | Пакет / namespace C# | Де генерується |
+|---|---|---|
+| [recruitment/common.proto](src/Recruitment.ServiceDefaults/Protos/recruitment/common.proto) | `recruitment.common` / `Recruitment.Grpc.Common`: `DecimalValue` (units + nanos — гроші без втрат), `DateValue` | один раз у ServiceDefaults; інші файли лише імпортують його |
+| [catalog.proto](src/VacancyCatalog.Api/Protos/catalog.proto) | `catalog` / `VacancyCatalog.Grpc` | `Server` — у VacancyCatalog.Api, `Client` — в Aggregator |
+| [hiring.proto](src/Recruitment.Api/Protos/hiring.proto) | `hiring` / `Hiring.Grpc` | `Server` — у Recruitment.Api, `Client` — в Aggregator |
+| [talent.proto](src/TalentProfiles.WebApi/Protos/talent.proto) | `talent` / `TalentProfiles.Grpc` | `Server` — у TalentProfiles.WebApi, `Client` — в Aggregator |
 
-### 6.3. OpenTelemetry — розподілене трасування
+Aggregator не копіює контракти, а посилається на **ті самі** файли сервісів:
 
-* Інструментація:
-  * ASP.NET Core — вхідні запити (без `/health`, `/alive`);
-  * HttpClient — вихідні виклики;
-  * **SqlClient** — і Dapper/ADO.NET (Лаб. 02), і EF Core (Лаб. 03), бо обидва працюють через Microsoft.Data.SqlClient;
-  * **MongoDB.Driver** — вбудована інструментація (§3).
-* Власні spans: `AddSource(ApplicationName)`, наприклад ActivitySource `Recruitment.Aggregator`. Власні метрики: `AddMeter(ApplicationName)`, наприклад meter `Recruitment.ApiGateway`.
-* Sampling: `ParentBased(TraceIdRatioBased)`.
-  * Development — **100 %**.
-  * Production — `Telemetry:SamplingRatio`, типово 20 %.
+```xml
+<Protobuf Include="..\VacancyCatalog.Api\Protos\catalog.proto" Link="Protos\catalog.proto" GrpcServices="Client"
+          ProtoRoot="..\VacancyCatalog.Api\Protos" AdditionalImportDirs="..\Recruitment.ServiceDefaults\Protos" />
+```
 
-  Рішення про вибірку приймає перший сервіс ланцюжка (Gateway), решта його успадковує, тож trace не рветься.
-* Експорт: OTLP на адресу, яку передає Aspire (`OTEL_EXPORTER_OTLP_ENDPOINT`). Експорт батчевий і не блокує запити.
-* Атрибути ресурсу:
-  * `service.name` — від Aspire;
-  * `deployment.environment.name`.
-
-  Атрибути spans Aggregator: `application.id`, `candidate.id`, `vacancy.id`, `aggregator.partial`, `aggregator.warnings`.
-
-**Контрольна точка:** пошук за одним CorrelationId знаходить логи всіх п'яти сервісів (§9.3). SQL- і MongoDB-spans підтверджує тест (§10).
+**Контрольна точка:** Redis у Dashboard — Running; згенеровані класи (`CatalogService.CatalogServiceBase`, `CatalogService.CatalogServiceClient`, `Vacancy`…) доступні в коді сервісів і Aggregator — рішення збирається.
 
 ---
 
-## 7. Частина 5. API Gateway на YARP
+## 4. Частина 2. Локальне кешування (L1)
 
-[Program.cs](src/Recruitment.ApiGateway/Program.cs) · [appsettings.json](src/Recruitment.ApiGateway/appsettings.json) · [ProxyRoutingMiddleware.cs](src/Recruitment.ApiGateway/ProxyRoutingMiddleware.cs) · [GatewayTrafficMiddleware.cs](src/Recruitment.ApiGateway/GatewayTrafficMiddleware.cs) · [GatewayMetrics.cs](src/Recruitment.ApiGateway/GatewayMetrics.cs)
+### 4.1. `IMemoryCache` ([CachingExtensions.cs](src/Recruitment.ServiceDefaults/Caching/CachingExtensions.cs))
 
-### 7.1. Маршрути й кластери
-
-| Маршрут (RouteId) | Шлях | Кластер → адреса (логічне ім'я) | Order |
-|---|---|---|---|
-| `aggregator` | `/api/aggregator/{**catch-all}` | `aggregator` → `https+http://aggregator` | 1 |
-| `hiring-vacancies` | `/api/hiring/vacancies/{**catch-all}` → transform `PathPattern: /api/vacancies/{**catch-all}` | `hiring` → `https+http://recruitment-api` | 5 |
-| `hiring-candidates`, `hiring-applications` | `/api/candidates/**`, `/api/applications/**` | `hiring` | 10 |
-| `catalog-vacancies`, `catalog-companies`, `catalog-skills` | `/api/vacancies/**`, `/api/companies/**`, `/api/skills/**` | `catalog` → `https+http://vacancy-catalog-api`, `LoadBalancingPolicy: RoundRobin` | 10 |
-| `talent-resumes`, `talent-interview-notes` | `/api/resumes/**`, `/api/interview-notes/**` | `talent` → `https+http://talent-profiles-api` | 10 |
-
-* `{**catch-all}` перехоплює всі підшляхи, зокрема сам `/api/candidates` і `/api/candidates?…`.
-* **Order:** менше число — вищий пріоритет. Специфічніші маршрути мають менші значення: `aggregator` — 1, маршрут із transform — 5, решта — 10. У прикладі методички `"Order": 1` фактично дає агрегатору *нижчий* пріоритет, ніж маршрутам без Order (типово 0).
-* `AddServiceDiscoveryDestinationResolver()` замінює `https+http://recruitment-api` на справжню адресу з `services__recruitment-api__https__0`.
-* Схема `https+http` важлива: сервіси Лаб. 02–04 мають `UseHttpsRedirection`. Через HTTP вони відповіли б 307 на свій внутрішній HTTPS-порт, і клієнт пішов би в обхід Gateway.
-
-**Політики (5.4, додатково):**
-
-* `HttpRequest.ActivityTimeout` — 10 с для сервісів і 15 с для aggregator (типово 100 с);
-* `MaxRequestBodySize: 1048576` для маршрутів запису;
-* `Metadata: { Team, Version }` для кожного маршруту, власний middleware пише їх у лог;
-* `RoundRobin` для кластера каталогу.
-
-### 7.2. CorrelationId на вході
-
-`app.UseCorrelationId()` стоїть **до** `MapReverseProxy()`. Це той самий middleware з ServiceDefaults, у Gateway окремо нічого не реалізовано. Згенерований id записується в `Request.Headers`, а YARP копіює заголовки в проксований запит. Тест [GatewayTests](tests/Recruitment.Platform.Tests/Gateway/GatewayTests.cs) перевіряє, що сервіс отримав той самий id, який повернувся клієнту, і що значення одне.
-
-### 7.3. Логування й метрики Gateway
-
-Власний конвеєр проксі:
+Один виклик `builder.AddTwoLevelCache()` у `Program.cs` сервісу реєструє обидва рівні кешу:
 
 ```csharp
-app.MapReverseProxy(proxy =>
+builder.Services.AddMemoryCache(memory =>
 {
-    proxy.UseSessionAffinity();
-    proxy.UseLoadBalancing();
-    proxy.UsePassiveHealthChecks();
-    proxy.UseMiddleware<ProxyRoutingMiddleware>();   // рішення про маршрутизацію + помилки сервісів
+    memory.SizeLimit = options.L1SizeLimitKb; // 64 МБ у сервісах (Caching:L1SizeLimitKb); Size кожного запису — у КБ
+    memory.CompactionPercentage = 0.25;        // при переповненні звільнити чверть
+    memory.TrackStatistics = true;             // для метрик і health check
 });
 ```
 
-* **Вхідний запит** — метод, шлях, CorrelationId, час, IP клієнта (`Request started …`).
-* **Рішення про маршрутизацію:** `Routing GET /api/aggregator/applications/1/full via route aggregator to cluster aggregator at https://localhost:7290/ (team platform, version v1)`.
-* **Підсумок** (`GatewayTrafficMiddleware`): `{Method} {Path} -> route {Route} (cluster {Cluster}): {StatusCode} in {ElapsedMs} ms, {ResponseBytes} bytes, client {ClientIp}`.
-  * Розмір рахує обгортка тіла відповіді, бо відповіді сервісів chunked і `Content-Length` не мають.
-  * Рівень запису: 5xx — Error, 4xx — Warning.
-* **Помилки недоступних сервісів.** `ProxyRoutingMiddleware` читає `IForwarderErrorFeature` і логує вид помилки та причину. Справжній приклад: `Upstream talent failed for GET /api/resumes: RequestTimedOut (A connection could not be established within the configured ConnectTimeout)`. Замість порожньої 502/504 клієнт отримує ProblemDetails з `correlationId` і `traceId`, без внутрішніх адрес.
-* **Метрики** (meter `Recruitment.ApiGateway`, вкладка Metrics), з тегами маршруту, кластера й статусу:
-  * `gateway.requests` — кількість; запити за секунду — швидкість зростання лічильника;
-  * `gateway.request.duration` — гістограма; звідси середній час і перцентилі;
-  * `gateway.upstream.errors` — частка помилок = errors / requests.
+* **Витіснення** ([TwoLevelCache.SetL1](src/Recruitment.ServiceDefaults/Caching/TwoLevelCache.cs)): кожен запис має `Size` (розмір JSON у КБ), `AbsoluteExpirationRelativeToNow`, за потреби `SlidingExpiration` і `Priority`. Довідник навичок має `High` — його витісняють останнім.
+* **Стиснення:** значення понад 8 КБ (`Caching:CompressionThresholdBytes`) записуються в Redis стиснутими Brotli. У L1 лежить сам об'єкт, без серіалізації.
+* L1 існує лише в межах одного процесу. Узгодженість між репліками забезпечують Redis (L2) і pub/sub (§5).
 
-**Контрольна точка:** `curl -i http://localhost:5000/api/applications/1` → `200`, `x-correlation-id: a6f04bad-…`. Повний вивід — у [docs/lab05/demo-output.txt](docs/lab05/demo-output.txt).
+### 4.2. Стратегія: що кешувати і на скільки
 
----
+| Дані | Ключ | L1 | L2 | Чому так |
+|---|---|---|---|---|
+| картка вакансії | `catalog:vacancy:{id}` | 5 хв, sliding 1 хв | 30 хв | читають найчастіше (сайт, Aggregator), змінюють рідко; sliding тримає в пам'яті лише «гарячі» картки |
+| сторінка списку вакансій | `catalog:vacancies:{версія}:{хеш запиту}` | 30 с | 2 хв | комбінацій фільтрів багато, тож TTL короткий; інвалідація — зміною версії |
+| довідник навичок | `catalog:skills:{all\|категорія}` | 10 хв | 1 год | довідник: змінюється рідко, absolute expiration |
+| статистика співбесід | `talent:interview-stats` | 30 с | 5 хв | агрегат по всіх нотатках, дорогий запит до MongoDB |
+| нотатки співбесід заявки (gRPC) | `talent:application:{id}:interviews` | 30 с | 5 хв | їх читає Aggregator для кожної картки |
+| картка заявки, воронка (Aggregator) | `aggregator:application:{id}:card`, `aggregator:vacancy:{id}:pipeline` | — | 30 с | складені з трьох сервісів, коротший TTL за кеші джерел |
 
-## 8. Частина 6. Aggregator
+**Не кешується свідомо:**
+* **Hiring:** статуси заявок змінюються постійно, а кандидат — це персональні дані (email, телефон). Їм не місце в спільному Redis.
+* **Резюме в Talent:** містять ПІБ і контакти кандидата.
 
-[Program.cs](src/Recruitment.Aggregator/Program.cs) · [UpstreamClients.cs](src/Recruitment.Aggregator/Clients/UpstreamClients.cs) · [RecruitmentAggregator.cs](src/Recruitment.Aggregator/Aggregation/RecruitmentAggregator.cs) · [AggregatedDtos.cs](src/Recruitment.Aggregator/Aggregation/AggregatedDtos.cs) · [AggregatorController.cs](src/Recruitment.Aggregator/Controllers/AggregatorController.cs)
+Ключі мають префікс сервісу (`catalog:`, `talent:`, `aggregator:`), тож сервіси не заважають один одному в спільному Redis, а інвалідація за ключем однозначна.
 
-### 8.1. Typed HttpClients
+**Cache-aside** реалізовано один раз, у [TwoLevelCache.GetOrCreateAsync](src/Recruitment.ServiceDefaults/Caching/TwoLevelCache.cs): L1 → L2 → джерело, а на зворотному шляху заповнюються обидва рівні. Сервіси підключають його **декораторами** над наявною бізнес-логікою, тож самі сервіси BLL не змінювались. Приклад — [CachingVacancyService](src/VacancyCatalog.Api/Caching/CachingVacancyService.cs) над `IVacancyService` з Лаб. 03:
 
 ```csharp
-builder.Services.AddHttpClient<HiringClient>(c => c.BaseAddress = new("https+http://recruitment-api"));
-builder.Services.AddHttpClient<CatalogClient>(c => c.BaseAddress = new("https+http://vacancy-catalog-api"));
-builder.Services.AddHttpClient<TalentProfilesClient>(c => c.BaseAddress = new("https+http://talent-profiles-api"));
+public Task<VacancyDetailsDto> GetByIdAsync(long id, CancellationToken ct) =>
+    cache.GetOrCreateAsync(CatalogCacheKeys.Vacancy(id), _ => inner.GetByIdAsync(id, ct)!, CatalogCache.VacancyPolicy, ct)!;
+
+public Task<VacancyDetailsDto> ChangeSalaryAsync(long id, ChangeSalaryDto input, CancellationToken ct) =>
+    invalidation.WriteAsync(() => inner.ChangeSalaryAsync(id, input, ct), [id], "VacancySalaryChanged");
 ```
 
-* Кожен клієнт — окремий клас з типізованими методами: `GetApplicationAsync`, `GetVacancyAsync`, `GetInterviewNotesAsync` тощо.
-* Десеріалізація — System.Text.Json у власні контракти Aggregator ([UpstreamContracts.cs](src/Recruitment.Aggregator/Clients/UpstreamContracts.cs)). Посилань на проєкти сервісів немає: контрактом є JSON.
-* 404 від сервісу перетворюється на `null`.
-* Service discovery, resilience і `X-Correlation-Id` додає ServiceDefaults.
-* Resilience для Aggregator стиснуто: 1 повтор, спроба 2 с, загалом 5 с. Причина — під час перевірки з'ясувалося, що сервіс, зупинений в Aspire, не відмовляє в з'єднанні: проксі Aspire приймає його й чекає. Недоступність тому проявляється як timeout, і з типовими налаштуваннями часткова відповідь чекала б понад 8 с.
+Реєстрація — `builder.Services.Decorate<IVacancyService, CachingVacancyService>()` ([CatalogCachingExtensions.cs](src/VacancyCatalog.Api/Caching/CatalogCachingExtensions.cs)). REST-контролер і gRPC-сервіс отримують той самий кешований сервіс.
 
-### 8.2. Паралельні запити й часткові відмови
+### 4.3. Інвалідація при записі ([CatalogCacheInvalidation.cs](src/VacancyCatalog.Api/Caching/CatalogCacheInvalidation.cs))
 
-**`GET /api/aggregator/applications/{id}/full`** — картка заявки:
+* Інвалідація виконується **синхронно**: одразу після `SaveChanges`, до відповіді клієнтові. Наступний GET гарантовано йде в базу.
+* **Що інвалідується:** POST/PUT/DELETE вакансії прибирає її картку й змінює **версію сімейства списків** (`catalog:vacancies:version`). Версія входить у ключ кожної сторінки списку, тож одна зміна «інвалідує» всі комбінації фільтрів: старі записи більше не читаються й зникають за TTL. Видалення компанії інвалідує картки всіх її вакансій.
+* **Якщо запис не вдався:** відомі відмови (валідація, 404, 409) кеш не чіпають. Інвалідація відбувається лише тоді, коли дані могли змінитися.
+* Інвалідація логується з причиною й ключами та публікується в Redis pub/sub (§5.3).
 
-1. Заявка з `recruitment-api` обов'язкова, бо без неї агрегувати нічого. Якщо її немає — **404**. Якщо сервіс недоступний — **503** ProblemDetails.
-2. Далі **одночасно** (`Task.WhenAll`) виконуються три гілки:
-   * кандидат з `recruitment-api`;
-   * актуальна вакансія з `vacancy-catalog-api`;
-   * нотатки співбесід, а за їх `resumeId` — резюме з `talent-profiles-api`.
-3. Кожен виклик обгорнутий у `CallAsync`. Він логує `Calling {Service} for {Resource}` → `{Service} responded in {ElapsedMs} ms`, міряє час і перетворює будь-яку помилку на стан `unavailable` замість винятку. Помилкою вважаються: connection refused, timeout, 5xx, circuit open, некоректний JSON.
-4. `CancellationToken` іде в усі виклики. Якщо клієнт сам скасував запит, `OperationCanceledException` летить далі й не перетворюється на попередження (тест `Client_cancellation_…`).
-5. `Task.WaitAll` і `.Result` не використовуються.
+```
+INFO Cache invalidated ["catalog:vacancy:1"], reason VacancySalaryChanged
+INFO Cache version catalog:vacancies:version bumped to 1a23d6ef8ced27b, reason VacancySalaryChanged
+```
 
-**`GET /api/aggregator/vacancies/{id}/pipeline`** — воронка вакансії. Повний fan-out на три сервіси одночасно: вакансія, заявки на неї та підсумки співбесід. Будь-який із сервісів може бути недоступним.
+### 4.4. Логування й статистика
 
-**Власні spans:** `BuildApplicationCard` / `BuildVacancyPipeline`.
+| Подія | Рівень | Приклад (з [logs-cache-catalog.txt](docs/lab06/logs-cache-catalog.txt)) |
+|---|---|---|
+| попадання — ключ, рівень, розмір, скільки лишилось жити | Debug | `Cache hit catalog:vacancy:1 on L1 (vacancy, http): 1930 bytes, expires in 299 s` |
+| промах — час джерела, розмір, TTL обох рівнів | Debug | `Cache miss catalog:vacancy:1 (vacancy, http): loaded from source in 17.3 ms, stored 1930 bytes (L1 TTL 300 s, L2 TTL 1800 s)` |
+| інвалідація — ключі й причина | Information | `Cache invalidated ["catalog:vacancy:1"], reason VacancySalaryChanged` |
+| збій Redis | Warning | `L2 cache (Redis) failed on get of …: TimeoutException. Bypassing Redis for 15 s (L1 -> source)` |
 
-* Теги: `application.id`, `candidate.id`, `vacancy.id`, `aggregator.partial`, `aggregator.warnings`.
-* Події: `source.unavailable` з назвою сервісу та причиною.
+У кожному записі є структуровані властивості `CacheKey`, `CacheLevel`, `CacheEntry`, `Transport` (http/grpc), `SizeBytes`. Попадання для gRPC і HTTP видно окремо.
 
-### 8.3. Агреговані DTO
-
-Структура відповіді описує бізнес-сценарій рекрутера, а не копіює структури сервісів. JSON — у camelCase. `null` не серіалізується (`WhenWritingNull`): секції, яку не вдалося завантажити, у відповіді просто немає.
-
-| Секція | Звідки |
-|---|---|
-| `application` — статус, оцінка, знімки назви вакансії/компанії на момент подання, історія етапів, офер | `recruitment-api` |
-| `candidate` — контакти й очікування з HiringDb, резюме (headline, summary, навички, теги) з MongoDB | `recruitment-api` + `talent-profiles-api` |
-| `vacancy` — **актуальна** картка: компанія, відділ, зарплатна вилка, вимоги до навичок | `vacancy-catalog-api` |
-| `interviews` — раунди, середня оцінка, остання рекомендація | `talent-profiles-api` |
-| `skillMatch` — вимоги вакансії проти навичок резюме: збіг %, відсутні обов'язкові | обчислюється з даних **двох** сервісів |
-| `warnings`, `sources` — що не вдалося й чому; стан і тривалість кожного виклику | Aggregator |
-
-**Перевірка узгодженості.** Нотатки інших заявок, резюме іншого кандидата, кандидат чи вакансія з «чужим» Id відкидаються з попередженням. Перейменування вакансії після подання заявки показується як попередження. Повна відповідь — [docs/lab05/card-1.json](docs/lab05/card-1.json), скорочено:
+**Статистика в health check** ([CacheHealthCheck.cs](src/Recruitment.ServiceDefaults/Caching/CacheHealthCheck.cs), `/health` → перевірка `cache`; [приклад](docs/lab06/health-after-demo.txt)):
 
 ```json
-{"application":{"id":1,"status":"Hired","score":9,"vacancyTitleAtApply":"Senior .NET Developer", "history":[…], "offer":{"salary":5200.00,"currency":"USD","status":"Accepted"}},
- "candidate":{"id":1,"fullName":"Олена Кравець","resumeId":"650000000000000000001001","skills":[{"name":"C#","years":7,"level":"Expert"}, …]},
- "vacancy":{"id":1,"title":"Senior .NET Developer","company":"Softonix","salary":{"min":4500.00,"max":6000.00,"currency":"USD"},"requiredSkills":[…]},
- "interviews":{"rounds":2,"averageScore":8.8,"latestRecommendation":"Hire","notes":[…]},
- "skillMatch":{"requiredCount":7,"matchedCount":5,"matchPercent":71,"missingMandatory":["English B2+"],"missingOptional":["Менторство"]},
- "warnings":[],
- "sources":[{"service":"recruitment-api","resource":"application 1","status":"ok","elapsedMs":149}, … ]}
+{"name":"cache","status":"Healthy","description":"L1 + RedisCacheImpl","data":{"l1.entries":2,"l1.sizeKb":4,
+ "l1.hits":2238,"l1.misses":17,"l1.hitRatio":0.9925,"l2.backend":"RedisCacheImpl","l2.hits":8,"l2.misses":9,
+ "l2.hitRatio":0.4706,"l2.errors":2,"l2.pendingInvalidations":0,"invalidations":8,"evictions":14,"pubsub":"subscribed"}}
 ```
 
-**Контрольна точка** (справжній вивід — [docs/lab05/partial-output.txt](docs/lab05/partial-output.txt)): `talent-profiles-api` зупинено → `GET /api/aggregator/applications/1/full` повертає **200 за 4,3 с**, а не 500:
+**Контрольна точка:** другий GET тієї самої вакансії не виконує SQL, а GET після PUT повертає нові дані ([§10](#10-самоперевірка)).
+
+---
+
+## 5. Частина 3. Redis і дворівневий кеш
+
+### 5.1. Підключення
+
+`AddTwoLevelCache()` викликає `builder.AddRedisDistributedCache("redis")`. Ім'я збігається з ресурсом AppHost; повторні з'єднання й трасування команд Redis налаштовує Aspire-інтеграція.
+
+Типовий health check інтеграції вимкнено, а замість нього стоїть власний `cache`. Причина: недоступний Redis має давати **Degraded**, а не Unhealthy, бо сервіс працює далі.
+
+Без рядка підключення (тести, запуск без Aspire) L2 — це пам'ять процесу (`AddDistributedMemoryCache`); код той самий.
+
+### 5.2. Як працюють рівні разом ([TwoLevelCache.cs](src/Recruitment.ServiceDefaults/Caching/TwoLevelCache.cs))
+
+* **L1 → L2 → база.** L2-попадання копіюється в L1, а дані з бази записуються в обидва рівні. Робота з Redis іде через `IDistributedCache`, значення — JSON (System.Text.Json).
+* **L1 завжди живе менше, ніж L2** (5 хв / 30 хв, 30 с / 2 хв…). Інакше копія в пам'яті одного екземпляра пережила б оновлення в Redis.
+* **Pub/sub для L1** ([CacheInvalidationBus.cs](src/Recruitment.ServiceDefaults/Caching/CacheInvalidationBus.cs)). Кожна інвалідація публікується в канал `recruitment:cache:invalidations`. Усі екземпляри всіх сервісів прибирають ці ключі зі свого L1, а Aggregator прибирає агрегати, зібрані з цих даних (§7.4).
+* **Прогрівання** ([CatalogCacheWarmupService.cs](src/VacancyCatalog.Api/Caching/CatalogCacheWarmupService.cs), `BackgroundService`). Після `ApplicationStarted`, а далі кожні 10 хв, у кеш завантажуються довідник навичок і 50 найсвіжіших відкритих вакансій. Дані йдуть через ті самі кешовані сервіси, тож ключі й TTL збігаються з тими, що створюють звичайні запити. Тому `GET /api/skills` одразу після старту — `HIT-L1`.
+
+**L2-попадання в живому прогоні** ([l2-output.txt](docs/lab06/l2-output.txt)): запис L1 статистики співбесід прострочено (30 с), а в Redis він ще є.
+
+```
+== GET /api/interview-notes/stats/by-vacancy -> 200 0.004437s  [lab06-l2-2] X-Cache: interview-stats=HIT-L1
+... чекаємо 35 с: запис L1 прострочено, у Redis він ще є
+== GET /api/interview-notes/stats/by-vacancy -> 200 0.017772s  [lab06-l2-3] X-Cache: interview-stats=HIT-L2
+== GET /api/interview-notes/stats/by-vacancy -> 200 0.011505s  [lab06-l2-4] X-Cache: interview-stats=HIT-L1
+```
+
+### 5.3. Redis недоступний — сервіс працює далі
+
+* Кожна операція з Redis чекає не довше `Caching:L2Timeout` (1 с).
+* Після збою L2 пропускається на `Caching:L2BreakDuration` (15 с) — це circuit breaker. Запити йдуть L1 → база без затримок.
+* Інвалідації, які не вдалося виконати в Redis, ставляться в чергу. Щойно Redis повертається, вони виконуються першими — інакше Redis віддав би застарілу картку.
+
+Живий прогін: [redis-down-output.txt](docs/lab06/redis-down-output.txt), логи — [logs-redis-down.txt](docs/lab06/logs-redis-down.txt).
+
+```
+##### REDIS ЗУПИНЕНО (redis-nqupheve): сервіси відповідають далі — L1 і база, без помилок
+== GET /api/vacancies/1 -> 200 0.008070s  X-Cache: vacancy=HIT-L1
+== PUT /api/vacancies/1/salary -> 200 1.021246s          ← один таймаут Redis (1 с), далі L2 пропускається
+== GET /api/vacancies/1 -> 200 0.007321s  X-Cache: vacancy=MISS
+health vacancy-catalog-api: Degraded | "Redis is not connected: lookups go L1 -> database." … "l2.pendingInvalidations":2
+##### REDIS ЗАПУЩЕНО знову
+INFO L2 cache (Redis) is back: 2 pending invalidations applied
+health vacancy-catalog-api: Healthy
+```
+
+### 5.4. Порівняння з HybridCache
+
+`HybridCache` (`Microsoft.Extensions.Caching.Hybrid`) теж поєднує L1 і L2. Як радить методичка, тут схему реалізовано вручну, щоб показати механізм.
+
+**Чого немає порівняно з HybridCache:** захисту від stampede. Кілька одночасних промахів того самого ключа підуть у базу паралельно, а HybridCache об'єднав би їх в одне звернення.
+
+**Чого немає в HybridCache з коробки:**
+* інвалідації L1 між екземплярами через pub/sub;
+* circuit breaker для Redis із відкладеними інвалідаціями;
+* ознаки `X-Cache` / `x-cache` для клієнта;
+* окремих метрик для L1 і L2.
+
+---
+
+## 6. Частина 4. gRPC-контракти й сервіси
+
+### 6.1. Контракти
+
+Фрагмент [catalog.proto](src/VacancyCatalog.Api/Protos/catalog.proto):
+
+```protobuf
+syntax = "proto3";
+package catalog;
+option csharp_namespace = "VacancyCatalog.Grpc";
+import "google/protobuf/timestamp.proto";
+import "recruitment/common.proto";
+
+// Читання каталогу для внутрішніх сервісів (Aggregator). Зовнішні клієнти користуються REST.
+service CatalogService {
+  rpc GetVacancy (GetVacancyRequest) returns (Vacancy);                                  // NOT_FOUND, INVALID_ARGUMENT
+  rpc GetVacanciesByIds (GetVacanciesByIdsRequest) returns (GetVacanciesByIdsResponse);  // до 100 id, missing_ids
+  rpc ListSkills (ListSkillsRequest) returns (ListSkillsResponse);
+}
+
+message Vacancy {
+  int64 id = 1;
+  string title = 2;
+  …
+  optional string city = 9;                         // optional: «не задано» ≠ ""
+  recruitment.common.DecimalValue salary_min = 10;  // гроші — units + nanos, не double
+  Currency currency = 12;
+  google.protobuf.Timestamp published_at = 14;      // відсутній — чернетка
+  repeated VacancySkill skills = 15;
+}
+
+enum Currency { CURRENCY_UNSPECIFIED = 0; CURRENCY_USD = 1; CURRENCY_EUR = 2; CURRENCY_UAH = 3; }
+```
+
+Принципи, однакові для всіх трьох контрактів:
+
+* **Номери полів не змінюються після публікації.** Саме вони визначають бінарний формат. Що стається при зміні — §10, перевірка 5.
+* **Enum:** нульове значення — `*_UNSPECIFIED`, бо в proto3 нуль означає «не задано». У C# префікс прибирається (`CURRENCY_USD` → `Currency.Usd`).
+* **Відсутні значення:** `optional` там, де «немає» відрізняється від нуля чи порожнього рядка (`score`, `city`, `headline`). Для дат — `Timestamp`.
+* **Без персональних даних там, де вони не потрібні:** Talent не передає контакти кандидата.
+
+### 6.2. Реалізація сервісів
+
+| Сервіс | Реалізація | Мапінг | Помилки → `RpcException` |
+|---|---|---|---|
+| Catalog | [CatalogGrpcService.cs](src/VacancyCatalog.Api/GrpcServices/CatalogGrpcService.cs) | [CatalogGrpcMapping.cs](src/VacancyCatalog.Api/GrpcServices/CatalogGrpcMapping.cs) | [CatalogGrpcExceptionMapper.cs](src/VacancyCatalog.Api/GrpcServices/CatalogGrpcExceptionMapper.cs) |
+| Hiring | [HiringGrpcService.cs](src/Recruitment.Api/GrpcServices/HiringGrpcService.cs) | [HiringGrpcMapping.cs](src/Recruitment.Api/GrpcServices/HiringGrpcMapping.cs) | [HiringGrpcExceptionMapper.cs](src/Recruitment.Api/GrpcServices/HiringGrpcExceptionMapper.cs) |
+| Talent | [TalentGrpcService.cs](src/TalentProfiles.WebApi/GrpcServices/TalentGrpcService.cs) (через MediatR, як контролери) | там само | [TalentGrpcExceptionMapper.cs](src/TalentProfiles.WebApi/GrpcServices/TalentGrpcExceptionMapper.cs) |
+
+* **gRPC-сервіс — адаптер над тією самою бізнес-логікою, що й REST-контролер.** Залежності приходять через конструктор, `context.CancellationToken` передається далі. Вхідні дані валідуються (`id <= 0` → `INVALID_ARGUMENT`, пакет до 100 id).
+* **Доменні винятки мапить серверний interceptor через `IGrpcExceptionMapper` сервісу:**
+
+  | Виняток | Статус gRPC |
+  |---|---|
+  | не знайдено | `NotFound` |
+  | валідація | `InvalidArgument` |
+  | дублікат | `AlreadyExists` |
+  | конфлікт версій | `Aborted` |
+  | порушене бізнес-правило | `FailedPrecondition` |
+  | MongoDB недоступна | `Unavailable` |
+
+  Невідомий виняток стає `Internal` без внутрішніх подробиць, а повний стек іде в лог.
+
+### 6.3. Реєстрація ([GrpcExtensions.cs](src/Recruitment.ServiceDefaults/Grpc/GrpcExtensions.cs))
+
+```csharp
+builder.AddGrpcServerDefaults();                                   // AddGrpc + GrpcServerInterceptor (логи, метрики, помилки, x-cache)
+builder.Services.AddSingleton<IGrpcExceptionMapper, CatalogGrpcExceptionMapper>();
+…
+app.MapGrpcService<CatalogGrpcService>();
+app.MapGrpcReflectionInDevelopment();                              // grpcurl / Postman бачать сервіси лише в Development
+```
+
+### 6.4. Кешування на рівні gRPC
+
+* **Каталог:** gRPC-сервіс викликає той самий декорований `IVacancyService`, що й REST. Кеш спільний для обох протоколів, без дублювання коду: у [trace-логах](docs/lab06/logs-grpc-trace.txt) gRPC-виклик `GetVacancy` отримує `HIT-L1` для картки, яку щойно поклав у кеш REST-запит.
+* **Talent:** `ListApplicationInterviews` кешується в самому gRPC-сервісі (ключ із параметра запиту). Інвалідують його команди нотаток.
+* **Окремо для gRPC і HTTP:** попадання логуються й рахуються з тегом `cache.transport = grpc | http`.
+* **Ознака попадання для клієнта:** у REST — заголовок `X-Cache`, у gRPC — trailer `x-cache` ([GrpcServerInterceptor](src/Recruitment.ServiceDefaults/Grpc/GrpcServerInterceptor.cs)). Aggregator показує його в `sources[].cache`.
+
+**Контрольна точка:** gRPC-виклик для неіснуючого id повертає `NotFound`, а не `Unknown`/`Internal`. Це видно в логах ([logs-grpc-trace.txt](docs/lab06/logs-grpc-trace.txt)) і в тестах `*GrpcTests`:
+
+```
+recruitment-api  WARN gRPC hiring.HiringService/GetApplication from ipv6:[::1]:60749 -> NotFound in 8.5 ms
+aggregator       DEBU gRPC call hiring.HiringService/GetApplication -> NotFound in 38 ms
+aggregator       INFO recruitment-api responded in 38 ms via grpc (application 999999: not found, cache: n/a)   → 404 ProblemDetails
+```
+
+---
+
+## 7. Частина 5. Aggregator на gRPC
+
+### 7.1. gRPC-клієнти ([UpstreamRegistration.cs](src/Recruitment.Aggregator/Clients/UpstreamRegistration.cs))
+
+```csharp
+services.AddGrpcClient<CatalogService.CatalogServiceClient>(o => o.Address = new Uri("https://vacancy-catalog-api"))
+    .AddInterceptor<GrpcClientInterceptor>()                 // span, метрика rpc.client.duration, лог
+    .ConfigureChannel(channel =>
+    {
+        channel.ServiceConfig = new ServiceConfig { MethodConfigs = { new MethodConfig
+        {
+            Names = { MethodName.Default },
+            RetryPolicy = new RetryPolicy { MaxAttempts = 2, InitialBackoff = TimeSpan.FromMilliseconds(200),
+                                            MaxBackoff = TimeSpan.FromSeconds(1), BackoffMultiplier = 2,
+                                            RetryableStatusCodes = { StatusCode.Unavailable } },
+        } } };
+        channel.ThrowOperationCanceledOnCancellation = true;
+    })
+    .RemoveAllResilienceHandlers();
+```
+
+* **Адреса — логічне ім'я ресурсу AppHost.** Реальну адресу підставляє service discovery, так само як для HttpClient у Лаб. 05. gRPC-клієнти створюються фабрикою HttpClient, тож отримують обробники ServiceDefaults: service discovery, телеметрію і `CorrelationIdHandler`.
+* **Канал:** на кожен сервіс один HTTP/2-канал. Паралельні виклики мультиплексуються в одному з'єднанні.
+* **Resilience засобами gRPC:**
+  * deadline кожного виклику — 3 с (`Aggregator:GrpcDeadline`); він передається серверу в `grpc-timeout`, тож сервер теж припиняє роботу, на яку вже ніхто не чекає;
+  * один повтор лише для `UNAVAILABLE`.
+
+  Стандартний HTTP resilience handler для gRPC-клієнтів прибрано: повтор POST із потоковим тілом і власні таймаути конфліктували б із deadline каналу.
+
+### 7.2. Два транспорти за одним інтерфейсом ([UpstreamSources.cs](src/Recruitment.Aggregator/Clients/UpstreamSources.cs))
+
+* **Однакова поведінка для агрегатора.** `IHiringSource`, `ICatalogSource` і `ITalentProfilesSource` мають по дві реалізації: gRPC ([GrpcSources/](src/Recruitment.Aggregator/Clients/GrpcSources/)) і REST-клієнти Лаб. 05 ([UpstreamClients.cs](src/Recruitment.Aggregator/Clients/UpstreamClients.cs)). Обидві повертають ті самі записи, тож [RecruitmentAggregator](src/Recruitment.Aggregator/Aggregation/RecruitmentAggregator.cs) не знає, яким протоколом прийшли дані. gRPC-реалізації перетворюють proto-повідомлення на ці записи: enum стає рядком із тим самим іменем, що в REST, `DecimalValue` — `decimal`.
+* **Вибір транспорту:**
+  * за замовчуванням — gRPC (`Aggregator:Transport`);
+  * у Development заголовок `X-Aggregator-Transport: http` перемикає окремий запит на REST (`Aggregator:AllowTransportOverride`). Саме так виміряно порівняння в §9.
+
+### 7.3. Паралельні виклики й часткові відмови
+
+* **Паралельність.** Логіка агрегації з Лаб. 05 не змінилася: незалежні виклики запускаються одночасно, і `Task.WhenAll` чекає на всі. Кожен виклик загорнуто в `CallAsync`, який логує тривалість, транспорт і відповідь кешу сервісу.
+* **Помилки gRPC стають попередженнями:**
+
+  | Статус | Що бачить клієнт |
+  |---|---|
+  | `NOT_FOUND` | `null` (як 404 у REST) |
+  | `DEADLINE_EXCEEDED` | `timeout` |
+  | `UNAVAILABLE` при невдалому з'єднанні | `connection failed` |
+  | інше | `gRPC <код>` |
+
+  Скасування запиту клієнтом зупиняє вихідні виклики, а не перетворюється на попередження.
+* **Узгодженість.** У відповідь потрапляють лише дані, що належать цій заявці чи вакансії.
+
+У `sources[]` тепер видно транспорт і відповідь кешу кожного сервісу ([demo-output.txt](docs/lab06/demo-output.txt)):
 
 ```json
-"warnings":["talent-profiles-api is unavailable: interview notes of application 1 was not loaded (timeout)."],
-"sources":[{"service":"recruitment-api","resource":"application 1","status":"ok","elapsedMs":4},
-           {"service":"recruitment-api","resource":"candidate 1","status":"ok","elapsedMs":3},
-           {"service":"vacancy-catalog-api","resource":"vacancy 1","status":"ok","elapsedMs":7},
-           {"service":"talent-profiles-api","resource":"interview notes of application 1","status":"unavailable","elapsedMs":4240,"error":"timeout"},
-           {"service":"talent-profiles-api","resource":"resume","status":"skipped","elapsedMs":0,"error":"talent-profiles-api is unavailable"}]
+{"service":"vacancy-catalog-api","resource":"vacancy 1","status":"ok","elapsedMs":7,"transport":"grpc","cache":"vacancy=HIT-L1"}
+{"service":"talent-profiles-api","resource":"interview notes of application 1","status":"ok","elapsedMs":8,"transport":"grpc","cache":"application-interviews=HIT-L1"}
 ```
 
-Секцій `interviews` і `skillMatch` у відповіді немає, а `application`, `candidate` і `vacancy` присутні.
-
----
-
-## 9. Частина 7. Тестування та моніторинг
-
-### 9.1. Запуск усієї системи
-
-`dotnet run --project src/Recruitment.AppHost` → Dashboard відкривається з консолі.
-
-* Усі ресурси мають стан *Running*, проєкти — *Healthy*: їх `/health` опитує сам Aspire (`WithHttpHealthCheck`).
-* Під час старту в логах немає записів рівня Error. Є два очікувані попередження, обидва — з попередніх робіт:
-  * «You do not have a valid license key» від AutoMapper/MediatR: ключ необов'язковий ([docs/lab04-talent-profiles.md §1.4](docs/lab04-talent-profiles.md#14-ліцензійний-ключ-mediatr--automapper-необовязково));
-  * «Sensitive data logging is enabled» від EF Core у `vacancy-catalog-api`: у Development це увімкнено свідомо, щоб бачити параметри SQL (Лаб. 03).
-
-### 9.2. End-to-end через Gateway ([scripts/demo-lab05.sh](scripts/demo-lab05.sh) → [docs/lab05/demo-output.txt](docs/lab05/demo-output.txt))
+**Контрольна точка: зупинка каталогу дає часткову відповідь.** Процес vacancy-catalog-api завершено; живий прогін — [partial-catalog-down.txt](docs/lab06/partial-catalog-down.txt):
 
 ```
-== GET / -> 200                                     (маршрути шлюзу)
-== GET /api/candidates/1 -> 200                     recruitment-api
-== GET /api/applications?vacancyId=1 -> 200         recruitment-api
-== GET /api/hiring/vacancies/1 -> 200               recruitment-api (transform шляху)
-== GET /api/vacancies?page=1&pageSize=2 -> 200      vacancy-catalog-api
-== GET /api/companies/1 -> 200                      vacancy-catalog-api
-== GET /api/resumes?limit=1 -> 200                  talent-profiles-api
-== GET /api/interview-notes?applicationId=1 -> 200  talent-profiles-api
-== POST /api/candidates -> 201                      запис через Gateway
-== PUT /api/candidates/10002 -> 200
-== DELETE /api/candidates/10002 -> 204
-== GET /api/candidates/10002 -> 404
-== GET /api/aggregator/applications/1/full -> 200   0.036s
-== GET /api/aggregator/vacancies/1/pipeline -> 200
-== GET /api/aggregator/applications/9999/full -> 404   ProblemDetails з correlationId і traceId
-== GET https://localhost:7067/api/candidates/1 -> 200  напряму, в обхід Gateway
+== GET /api/aggregator/applications/1/full (no-cache) -> 200 3.041556s  X-Cache: aggregator-card=BYPASS
+"warnings":["vacancy-catalog-api is unavailable: vacancy 1 was not loaded (timeout)."]
+  {"service":"vacancy-catalog-api","resource":"vacancy 1","status":"unavailable","elapsedMs":3031,"error":"timeout","transport":"grpc"}
+  … решта чотири джерела — "ok"
+== GET -> 200 3.030608s  X-Cache: aggregator-card=MISS     ← часткову картку не збережено
 ```
 
-У кожній відповіді через Gateway є `X-Correlation-Id`. Якщо клієнт передав свій (`lab05-demo-card-…`), повертається саме він.
+### 7.4. Кеш агрегованих відповідей ([AggregatedResponseCache.cs](src/Recruitment.Aggregator/Aggregation/AggregatedResponseCache.cs))
 
-### 9.3. Один запит через усі сервіси
+* **Ключі й TTL:** `aggregator:application:{id}:card` і `aggregator:vacancy:{id}:pipeline`, лише Redis (одна копія на всі екземпляри), TTL 30 с (`Aggregator:ResponseCache:Ttl`). Кеш перевіряється **до** паралельних gRPC-викликів.
+* **Часткова відповідь не кешується** — хоча б одне джерело `unavailable` означає, що відповідь не записується.
+* **Свіжі дані на вимогу:** `Cache-Control: no-cache` від клієнта змушує зібрати відповідь заново й оновити кеш.
+* **Ознака для клієнта:** заголовок `X-Cache: aggregator-card=MISS | HIT-L2 | BYPASS | STALE`.
+* **Подієва інвалідація** ([AggregatedResponseInvalidation](src/Recruitment.Aggregator/Aggregation/AggregatedResponseCache.cs)): Aggregator підписаний на канал pub/sub і не чекає TTL.
 
-Нижче — усі записи логів картки заявки з одним CorrelationId, з File sinks п'яти сервісів ([повний витяг](docs/lab05/correlation-logs.txt)). У всіх записів **той самий TraceId** `b36ac471…`, тобто це один trace: Gateway → Aggregator → три сервіси → бази.
+  | Подія сервісу | Що прибирається |
+  |---|---|
+  | `hiring:application:{id}` — зміна заявки | картка заявки |
+  | `hiring:vacancy:{id}:applications` — нова заявка, зміна етапу | воронка вакансії |
+  | `talent:application:{id}:interviews` — нотатка співбесіди | картка заявки |
+  | `talent:vacancy:{id}:interviews` | воронка вакансії |
+  | `catalog:vacancy:{id}` — зміна вакансії | воронка + **нова версія вакансії для карток** |
 
-```
-21:34:53.460 | gateway             | Request started … / Routing … via route aggregator to cluster aggregator …
-21:34:53.462 | aggregator          | Request started …
-21:34:53.464 | aggregator          | Calling recruitment-api for application 1
-21:34:53.471 | aggregator          | recruitment-api responded in 6 ms
-21:34:53.471 | aggregator          | Calling recruitment-api for candidate 1          ┐
-21:34:53.472 | aggregator          | Calling vacancy-catalog-api for vacancy 1        ├ три виклики стартують одночасно
-21:34:53.472 | aggregator          | Calling talent-profiles-api for interview notes  ┘
-21:34:53.473 | vacancy-catalog-api | Request started …  → Executed DbCommand (EF Core SQL)
-21:34:53.473 | talent-profiles-api | Request started …  → MongoDB-команди aggregate / find
-21:34:53.483 | aggregator          | Calling talent-profiles-api for resume 650000000000000000001001
-21:34:53.492 | aggregator          | Application card 1 built: 5/5 sources ok, 0 warnings
-21:34:53.493 | gateway             | GET /api/aggregator/applications/1/full -> route aggregator (cluster aggregator): 200 in 33.2 ms, 3603 bytes
-```
-
-### 9.4. Як знайти це в Dashboard
-
-* **Structured logs.** Фільтр `CorrelationId` = значення з заголовка відповіді показує записи `gateway`, `aggregator`, `recruitment-api`, `vacancy-catalog-api`, `talent-profiles-api`. У деталях запису видно властивості ServiceName, Environment, MachineName, ThreadId, TraceId, SpanId і посилання на trace.
-* **Traces.** Знайдіть trace `gateway: GET /api/aggregator/applications/{id}/full`. Ієрархія:
-  * `gateway` → `aggregator`;
-  * у `aggregator` — span `BuildApplicationCard`, під ним HTTP-виклики;
-  * у кожному сервісі — його вхідний span і spans бази даних: SQL `HiringDb` / `VacancyCatalogDb` і MongoDB `aggregate`/`find`.
-
-  Виклики `candidate`, `vacancy` і `interview notes` на часовій шкалі **перекриваються**, тобто йдуть паралельно. Під час відмови в trace видно error-spans HTTP-клієнта й подію `source.unavailable`.
-* **Metrics.** `gateway.requests`, `gateway.request.duration`, `gateway.upstream.errors`, а також стандартні `http.server.request.duration` і `http.client.request.duration`.
-
-### 9.5. Сценарії відмов
-
-| Сценарій | Результат |
-|---|---|
-| Stop `talent-profiles-api` → картка заявки | 200: `application`, `candidate`, `vacancy` є; у `warnings` — недоступність talent-profiles-api, у `sources` — `unavailable` / `skipped` ([вивід](docs/lab05/partial-output.txt)) |
-| Помилка залогована | `aggregator`: Warning `talent-profiles-api is unavailable: interview notes of application 1 failed after 4240 ms (timeout)` з винятком `TimeoutRejectedException`, плюс події Polly про кожну спробу ([витяг](docs/lab05/failure-logs.txt)) |
-| Той самий сервіс напряму через Gateway (`/api/resumes`) | 504 ProblemDetails `Upstream service is unavailable` з `correlationId`; Gateway логує Error `RequestTimedOut (A connection could not be established within the configured ConnectTimeout)` |
-| Stop `recruitment-api` → картка заявки | 503 ProblemDetails: без заявки картку не побудувати (тест `Missing_application_returns_null_and_unavailable_hiring_throws`) |
-| Start сервісу знову | відповідь знову повна: `warnings: []`, усі `sources` у стані `ok` |
-
-### 9.6. Gateway проти прямого виклику
-
-Прямий виклик `https://localhost:7067/api/candidates/1` повертає ті самі дані. Але `X-Correlation-Id` тоді генерує вже сам сервіс, і в логах немає записів `gateway` про маршрут, тривалість, розмір і IP клієнта. Тобто Gateway не просто проксує: він додає наскрізну кореляцію, логування трафіку, метрики й ProblemDetails для недоступних сервісів.
-
----
-
-## 10. Автоматичні тести
-
-[tests/Recruitment.Platform.Tests](tests/Recruitment.Platform.Tests) містить 22 тести. Тести Лаб. 02–04 (188) проходять без змін.
-
-| Набір | Що перевіряє |
-|---|---|
-| [CorrelationIdTests](tests/Recruitment.Platform.Tests/ServiceDefaults/CorrelationIdTests.cs) | новий GUID, коли заголовка немає (видно і в `Request.Headers`, і у відповіді); безпечне значення клієнта зберігається; небезпечне (`<script>`, задовге) замінюється; handler додає id у вихідний запит лише раз, навіть під час повтору |
-| [DatabaseTracingTests](tests/Recruitment.Platform.Tests/ServiceDefaults/DatabaseTracingTests.cs) | справжні SQL Server і MongoDB (Testcontainers) + `AddServiceDefaults()` + in-memory exporter: `SELECT` і `insert` стають spans (SqlClient і `MongoDB.Driver`) |
-| [RecruitmentAggregatorTests](tests/Recruitment.Platform.Tests/Aggregator/RecruitmentAggregatorTests.cs) | повна картка з трьох сервісів і збіг навичок; **часткова картка** при недоступному talent-profiles-api; **паралельність** — «бар'єр»: каталог і talent відповідають лише тоді, коли інший уже отримав запит, тож послідовні виклики не пройшли б; 404 і 503; відкидання чужих даних; скасування клієнтом; воронка при недоступному каталозі |
-| [GatewayTests](tests/Recruitment.Platform.Tests/Gateway/GatewayTests.cs) | справжній Gateway (його `appsettings.json`) з підставним forwarder-ом: 7 маршрутів резолвлять логічні імена в потрібні хости, зокрема transform шляху; той самий `X-Correlation-Id` у сервісу й у клієнта (одне значення); недоступний сервіс → 502 ProblemDetails з correlationId; невідомий шлях → 404 без звернення до сервісів |
+* **Версія вакансії для карток.** Картка зберігається за id *заявки*, тож подія каталогу не знає, які картки містять цю вакансію. Тому картка пам'ятає версію вакансії, з якою її зібрали. Якщо версія інша, картка вважається застарілою (`STALE`) і збирається заново.
 
 ```
-Passed!  - Failed: 0, Passed: 35, Total: 35 - Recruitment.Tests.dll
-Passed!  - Failed: 0, Passed: 22, Total: 22 - Recruitment.Platform.Tests.dll
-Passed!  - Failed: 0, Passed: 93, Total: 93 - TalentProfiles.Tests.dll
-Passed!  - Failed: 0, Passed: 60, Total: 60 - VacancyCatalog.Tests.dll
+== GET /api/aggregator/vacancies/1/pipeline -> 200  X-Cache: aggregator-pipeline=HIT-L2
+== PUT /api/vacancies/1/salary -> 200
+   aggregator INFO Upstream change (vacancy-catalog-api: VacancySalaryChanged): dropping aggregated responses
+                   ["aggregator:vacancy:1:pipeline","aggregator:vacancy:1:version"]
+== GET /api/aggregator/vacancies/1/pipeline -> 200  X-Cache: aggregator-pipeline=MISS
+== GET /api/aggregator/applications/1/full -> 200   X-Cache: aggregator-card=HIT-L2, aggregator-card=STALE
 ```
 
 ---
 
-## 11. Що здається
+## 8. Частина 6. Обсервабіліті
 
-| Вимога | Де |
-|---|---|
-| Git-репозиторій з AppHost, ServiceDefaults, Gateway, Aggregator і трьома сервісами; README з інструкцією запуску | https://github.com/NatalieShostak6/Recruitment2, гілка `lab-05`; §1 |
-| Усі ресурси запущені й працюють | [docs/lab05/demo-output.txt](docs/lab05/demo-output.txt): кожен сервіс і Aggregator відповідають через Gateway (§9.1–9.2) |
-| Trace агрегувального запиту | [docs/lab05/correlation-logs.txt](docs/lab05/correlation-logs.txt): один TraceId у записах Gateway, Aggregator і трьох сервісів, з паралельними викликами (§9.3); spans SQL Server і MongoDB підтверджує тест `DatabaseTracingTests` (§10) |
-| Логи, відфільтровані за одним CorrelationId | [docs/lab05/correlation-logs.txt](docs/lab05/correlation-logs.txt): усі записи п'яти сервісів з одним CorrelationId (§9.3) |
-| Демонстрація: часткова відповідь Aggregator при зупиненому сервісі | Stop `talent-profiles-api` → `bash scripts/demo-lab05.sh partial` ([приклад виводу](docs/lab05/partial-output.txt), [логи](docs/lab05/failure-logs.txt)) |
+### 8.1. Трасування gRPC
+
+* **Сервер.** `AddAspNetCoreInstrumentation()` створює span `POST /catalog.CatalogService/GetVacancy`. `GrpcServerInterceptor` додає до нього атрибути `rpc.system=grpc`, `rpc.service`, `rpc.method` і `rpc.grpc.status_code`.
+* **Клієнт.** `GrpcClientInterceptor` створює span `catalog.CatalogService/GetVacancy` (ActivitySource `Recruitment.Grpc`, підключений у ServiceDefaults) з тими самими атрибутами. Вкладений HTTP/2-запит фіксує `AddHttpClientInstrumentation()`, а заголовок `traceparent` поширюється автоматично.
+* **Ієрархія в одному trace:** Gateway → `aggregator GET /api/aggregator/applications/{id}/full` → `BuildApplicationCard` (власний span агрегатора) → gRPC-span клієнта → HTTP POST → серверний span сервісу → SQL / MongoDB / Redis. Якщо картка взята з кешу, SQL-span немає.
+
+Interceptor повертає викликачеві його `Activity.Current`. Без цього паралельні виклики `Task.WhenAll` ставали б нащадками один одного.
+
+### 8.2. Логування gRPC
+
+* **Сервер** ([GrpcServerInterceptor](src/Recruitment.ServiceDefaults/Grpc/GrpcServerInterceptor.cs)): метод, peer, статус і тривалість — `gRPC hiring.HiringService/GetApplication from ipv6:[::1]:60749 -> OK in 10 ms`.
+  * Рівень: Information для OK, Warning для помилок клієнта, Error зі stack trace для `Internal`.
+  * Структуровані властивості: `GrpcService`, `GrpcMethod`, `GrpcPeer`, `GrpcStatus`, `ElapsedMs`.
+* **Клієнт:** Debug-рядок `gRPC call … -> OK in 13.2 ms` і рядок агрегатора `vacancy-catalog-api responded in 6 ms via grpc (vacancy 1: ok, cache: vacancy=HIT-L1)`.
+
+Повний приклад одного запиту через усі сервіси — [logs-grpc-trace.txt](docs/lab06/logs-grpc-trace.txt). В усіх рядках однаковий trace id.
+
+### 8.3. Метрики
+
+| Meter | Інструмент | Теги |
+|---|---|---|
+| `Recruitment.Cache` ([CacheMetrics.cs](src/Recruitment.ServiceDefaults/Caching/CacheMetrics.cs)) | `cache.hits`, `cache.misses` | `cache.level` (L1/L2), `cache.entry`, `cache.transport` (http/grpc/background) |
+| | `cache.hit_ratio` (gauge) | окремо L1 і L2 |
+| | `cache.invalidations` | `cache.reason`, `cache.origin` (local/remote) |
+| | `cache.evictions` | `cache.eviction_reason` (Expired, Capacity, Removed, Replaced) |
+| | `cache.errors` | операція Redis |
+| | `cache.operation.duration` (мс) | рівень, операція, результат |
+| | `cache.l1.entries`, `cache.l1.size` (КБ) | — |
+| `Recruitment.Grpc` ([GrpcTelemetry.cs](src/Recruitment.ServiceDefaults/Grpc/GrpcTelemetry.cs)) | `rpc.server.duration`, `rpc.client.duration` (мс) | `rpc.service`, `rpc.method`, `rpc.grpc.status_code` |
+
+У теги потрапляють лише сімейства ключів (`vacancy`, `skills`), а не самі ключі — інакше кількість часових рядів росла б без меж.
+
+### 8.4. CorrelationId у метаданих gRPC
+
+Окремого коду в Aggregator немає. Метадані gRPC — це заголовки HTTP/2, а `CorrelationIdHandler` з ServiceDefaults додає `X-Correlation-Id` до кожного запиту фабрики HttpClient, отже й до gRPC-викликів. На сервері його читає той самий `CorrelationIdMiddleware`, що й для REST.
+
+Перевірено:
+* тестом `Application_card_is_built_over_grpc_with_correlation_id_deadline_and_service_cache_status` — кожен вихідний gRPC-запит несе `X-Correlation-Id` і `grpc-timeout`;
+* живими логами: `[lab06-card-3]` є в логах усіх чотирьох сервісів.
+
+### 8.5. Як знайти це в Aspire Dashboard
+
+Скриншоти замінено текстовими доказами (логи з тими самими `X-Correlation-Id` і trace id). Щоб побачити те саме в Dashboard:
+
+1. **Trace повторного запиту без SQL-span.**
+   1. Виконайте `bash scripts/demo-lab06.sh`.
+   2. Відкрийте **Traces**, ресурс `vacancy-catalog-api`.
+   3. Відкрийте два сусідні trace `GET /api/vacancies/1`. У першому (`[lab06-get-1]`, MISS) є span SQL-запиту до бази каталогу, у другому (`[lab06-get-2]`, HIT-L1) — лише HTTP-span на 1–2 мс.
+2. **Trace агрегувального запиту з gRPC-spans.**
+   1. У **Traces** оберіть `aggregator`.
+   2. Відкрийте trace `GET /api/aggregator/applications/1/full` з `[lab06-card-3]`.
+   3. Під `BuildApplicationCard` видно п'ять gRPC-spans (`hiring.HiringService/GetApplication`, `catalog.CatalogService/GetVacancy`…) з атрибутами `rpc.*`, а під кожним — серверний span сервісу. Три виклики другої хвилі перекриваються в часі, тобто йдуть паралельно.
+3. **Метрика попадань у кеш.** **Metrics** → `vacancy-catalog-api` → `Recruitment.Cache` → `cache.hits` (фільтр `cache.level = L1`). Поруч — `cache.hit_ratio` і `rpc.server.duration`.
+4. **CorrelationId.** **Structured logs** → фільтр `CorrelationId = lab06-card-3`. Записи всіх сервісів, включно з `gRPC … -> OK`.
 
 ---
 
-## 12. Робота з Git
+## 9. Порівняння HTTP і gRPC
 
-* `main` — стабільна гілка. Лаб. 02, 03 і 04 уже злиті в неї (PR #1–#3).
-* `lab-05` відгалужена від **актуального `main`** (після злиття Лаб. 04). Тому діапазон `main..lab-05` містить лише коміти Лаб. 05, і система перевірки бере саме його. Pull Request `lab-05 → main` відкривається **після** здачі.
-* Кожна частина роботи — окрема feature-гілка, злита в `lab-05` через `merge --no-ff`:
-  1. `feature/lab05-service-defaults` (Ч. 3–4);
-  2. `feature/lab05-gateway` (Ч. 5);
-  3. `feature/lab05-aggregator` (Ч. 6);
-  4. `feature/lab05-apphost` (Ч. 1–2, налаштування таймаутів за результатами запуску);
-  5. `feature/lab05-tests` (Ч. 7, автотести);
-  6. `feature/lab05-docs`.
+Те саме агрегування картки заявки (5 викликів трьох сервісів, `Task.WhenAll`), той самий процес Aggregator, ті самі кеші сервісів. Відрізняється лише транспорт: REST-клієнти Лаб. 05 (HTTPS, HTTP/1.1) або gRPC (HTTPS, HTTP/2). `Cache-Control: no-cache` вимикає кеш агрегатів, тож кожен запит справді звертається до сервісів. Транспорти чергуються, а перед вимірюванням був прогрів. Усе на одній машині.
+
+**Послідовні запити**, 100 кожним транспортом ([bench-http-vs-grpc.txt](docs/lab06/bench-http-vs-grpc.txt)):
+
+| Метрика | gRPC | HTTP (Лаб. 05) | Різниця |
+|---|---|---|---|
+| відповідь Aggregator через Gateway, середнє | **13.8 мс** | 16.6 мс | −17 % |
+| p50 | **12.6 мс** | 14.8 мс | −15 % |
+| p95 | **21.0 мс** | 25.7 мс | −18 % |
+| сума 5 викликів сервісів, середнє | 10.9 мс | 12.1 мс | −10 % |
+| найдовший виклик (критичний шлях), середнє | 3.6 мс | 3.8 мс | ≈ |
+
+**Окремі виклики**, середнє, мс:
+
+| Виклик | gRPC | HTTP | Пояснення |
+|---|---|---|---|
+| application | 3.0 | 2.3 | без кешу з обох боків |
+| candidate | 2.7 | 2.5 | без кешу з обох боків |
+| vacancy | 1.3 | 1.2 | `HIT-L1` з обох боків |
+| interview notes | **1.1** | 3.7 | gRPC-метод кешується, REST-ендпоінт — загальний список із фільтрами, без кешу |
+| resume | 2.9 | 2.4 | без кешу з обох боків |
+
+**Під навантаженням**, 300 запитів, 20 паралельних клієнтів, два раунди ([load-http-vs-grpc.txt](docs/lab06/load-http-vs-grpc.txt)):
+
+| Раунд | gRPC: avg / p50 / p95 | HTTP: avg / p50 / p95 |
+|---|---|---|
+| 1 | **16.3 / 15.5 / 20.8 мс** | 22.0 / 18.7 / 41.5 мс |
+| 2 | **16.2 / 15.5 / 20.1 мс** | 19.3 / 18.7 / 23.4 мс |
+
+Пропускна здатність однакова (~77 запитів/с). Її обмежує клієнт (окремий процес curl на запит), а не сервер, тож показові саме затримки.
+
+**Висновки** (чесно, на localhost із маленькими відповідями):
+
+* Запит агрегування через gRPC швидший на 15–18 % за середнім і p95. Під паралельним навантаженням хвіст затримок у gRPC стабільніший: p95 близько 20 мс проти 23–41 мс.
+* Окремий виклик на localhost триває 1–3 мс у **обох** протоколах; один і той самий запит без кешу через gRPC навіть трохи повільніший (на 0.2–0.7 мс). Переваги gRPC проявляються не тут. Вони в такому:
+  * компактний бінарний формат і відсутність JSON-парсингу — помітно на великих відповідях і в мережі між машинами;
+  * мультиплексування HTTP/2 в одному з'єднанні замість пулу HTTP/1.1-з'єднань — менше TLS-рукостискань і стабільніші затримки під навантаженням, що й видно за p95;
+  * контракт `.proto` замість ручних DTO — помилка невідповідності типів ловиться під час збирання.
+* Найбільший виграш у цьому вимірюванні дав gRPC-рівневий кеш нотаток співбесід: 1.1 проти 3.7 мс. Це наслідок Частини 4.4, а не самого транспорту.
+* **Кеш агрегатів** прибирає всі 5 викликів сервісів: у логах запиту `[lab06-card-2]` після `Cache hit aggregator:application:1:card on L2` немає жодного gRPC-виклику. На localhost це не швидше за прогріту збірку: 27 мс в Aggregator (перше читання ключа з Redis) проти ~14 мс у бенчмарку. Виграш тут — у навантаженні на сервіси й бази. Час він скорочує там, де джерела повільні: холодна збірка тієї самої картки (`[lab06-card-1]`, MISS) тривала 1.6 с ([demo-output.txt](docs/lab06/demo-output.txt)).
+
+---
+
+## 10. Самоперевірка
+
+Пункти «Перед здачею перевірте себе» з методички — у живому прогоні й тестах.
+
+| # | Перевірка | Результат | Докази |
+|---|---|---|---|
+| 1 | двічі поспіль той самий запис — у другому немає SQL | `[lab06-get-1]`: `Executed DbCommand … SELECT …` + `Cache miss`; `[lab06-get-2]`, `[lab06-get-3]`: лише `Cache hit … on L1`, жодного `Executed DbCommand`, 1–2 мс | [logs-cache-catalog.txt](docs/lab06/logs-cache-catalog.txt); тест `EndToEndApiTests.Second_read_does_not_query_the_database_and_update_is_visible_immediately` (рахує SQL-команди interceptor-ом EF Core) |
+| 2 | PUT → наступний GET повертає нові дані | `PUT /api/vacancies/1/salary` → `Cache invalidated ["catalog:vacancy:1"]` → GET: `X-Cache: vacancy=MISS`, `salaryMax` = щойно записане значення | [demo-output.txt](docs/lab06/demo-output.txt) §1; [logs-cache-catalog.txt](docs/lab06/logs-cache-catalog.txt) |
+| 3 | зупинений Redis — сервіс працює далі | усі запити 200; одна затримка 1 с (таймаут L2), далі L1 → база; health = Degraded; після запуску — відкладені інвалідації виконано, Healthy | [redis-down-output.txt](docs/lab06/redis-down-output.txt), [logs-redis-down.txt](docs/lab06/logs-redis-down.txt); тести `TwoLevelCacheTests` (недоступний L2, circuit breaker, відкладені інвалідації) |
+| 4 | тривалість агрегування до й після gRPC | gRPC: 13.8 мс середнє / 21.0 мс p95; HTTP: 16.6 / 25.7 мс | [§9](#9-порівняння-http-і-grpc) |
+| 5 | змінити номер поля лише на сервері — клієнт читає некоректно | див. нижче | [ProtoCompatibilityTests](tests/Recruitment.Platform.Tests/Grpc/ProtoCompatibilityTests.cs), `AggregatorGrpcTests.Renumbered_field_on_the_server_breaks_the_client_silently` |
+
+**Перевірка 5 — що відбувається при зміні номера поля.** Сервер відповідає байтами, закодованими так, ніби в `catalog.proto` записано `int64 id = 100;` замість `int64 id = 1;`.
+
+* **Виняток не виникає.** Клієнт поля 100 не знає, тож пропускає його й зберігає як невідоме. `Vacancy.Id` стає `0`, решта полів на місці.
+* **Ламаються дані, а не виклик.** Перевірка узгодженості агрегатора відкидає вакансію з попередженням `vacancy-catalog-api returned vacancy 0 instead of 3; ignored.` Без такої перевірки клієнт тихо показав би вакансію «0».
+* **Зміна типу поля** (той самий номер, інше кодування) дає той самий ефект. **Додавання** нового поля з новим номером безпечне: старий клієнт його ігнорує.
+
+---
+
+## 11. Автоматичні тести
+
+`dotnet test Recruitment.sln` — **300 тестів, усі зелені**:
+
+| Проєкт | Тестів | Нове в Лаб. 06 |
+|---|---|---|
+| [Recruitment.Platform.Tests](tests/Recruitment.Platform.Tests) | 66 | дворівневий кеш ([TwoLevelCacheTests](tests/Recruitment.Platform.Tests/Caching/TwoLevelCacheTests.cs): L1/L2, TTL, недоступний Redis, circuit breaker, відкладені інвалідації, стиснення, метрики), **справжній Redis** через Testcontainers ([RedisCacheIntegrationTests](tests/Recruitment.Platform.Tests/Caching/RedisCacheIntegrationTests.cs): pub/sub між двома «репліками»), [AggregatorGrpcTests](tests/Recruitment.Platform.Tests/Aggregator/AggregatorGrpcTests.cs) (весь Aggregator у пам'яті з gRPC-клієнтами, retry, deadline, CorrelationId, кешем агрегатів і подіями), [ProtoCompatibilityTests](tests/Recruitment.Platform.Tests/Grpc/ProtoCompatibilityTests.cs), [ProtoConversionTests](tests/Recruitment.Platform.Tests/Grpc/ProtoConversionTests.cs) |
+| [VacancyCatalog.Tests](tests/VacancyCatalog.Tests) | 86 | [CatalogGrpcTests](tests/VacancyCatalog.Tests/GrpcApi/CatalogGrpcTests.cs) (gRPC через TestServer: дані, NotFound, InvalidArgument, пакет, trailer `x-cache`), [CatalogCachingTests](tests/VacancyCatalog.Tests/Caching/CatalogCachingTests.cs) (декоратори й інвалідація), SQL-лічильник у [EndToEndApiTests](tests/VacancyCatalog.Tests/Integration/EndToEndApiTests.cs) |
+| [Recruitment.Tests](tests/Recruitment.Tests) | 50 | [HiringGrpcTests](tests/Recruitment.Tests/GrpcApi/HiringGrpcTests.cs), [ApplicationChangeNotifierTests](tests/Recruitment.Tests/Unit/ApplicationChangeNotifierTests.cs) |
+| [TalentProfiles.Tests](tests/TalentProfiles.Tests) | 98 | [TalentGrpcTests](tests/TalentProfiles.Tests/Api/TalentGrpcTests.cs) |
+
+**Як тестується gRPC без мережі:**
+* **Сервіси:** справжній gRPC-клієнт поверх TestServer, допоміжний клас [tests/Shared/GrpcTestClient.cs](tests/Shared/GrpcTestClient.cs).
+* **Aggregator:** працює весь (Program.cs, DI, gRPC-канали, interceptor, retry, deadline, обробники ServiceDefaults), а мережу замінює підставний обробник. Він відповідає справжніми кадрами gRPC — [GrpcWire.cs](tests/Recruitment.Platform.Tests/Support/GrpcWire.cs): 5-байтовий префікс + protobuf, статус у trailers.
+
+---
+
+## 12. Що здається і робота з Git
+
+**Що здається:**
+* **Репозиторій:** https://github.com/NatalieShostak6/Recruitment2, гілка `lab-06`: `.proto`-контракти, кешування, gRPC-клієнти Aggregator.
+* **Замість знімків екрана — текстові докази** з живого прогону ([docs/lab06/](docs/lab06)):
+  * trace повторного запиту без SQL — [logs-cache-catalog.txt](docs/lab06/logs-cache-catalog.txt);
+  * агрегувальний запит із gRPC-викликами в одному trace — [logs-grpc-trace.txt](docs/lab06/logs-grpc-trace.txt);
+  * лічильники попадань у кеш — [health-after-demo.txt](docs/lab06/health-after-demo.txt).
+
+  Як побачити те саме в Dashboard — §8.5.
+* **Порівняння HTTP і gRPC** — §9.
+
+**Гілки.** Кожна лабораторна — окрема гілка; система перевірки бере коміти від відгалуження до кінця гілки:
+
+* `lab-06` відгалужено від `lab-05`, бо Лаб. 05 ще не злита в `main` (PR #4 відкритий).
+* Роботу виконано у feature-гілках (`feature/lab06-catalog-grpc`, `-hiring-grpc`, `-talent-grpc`, `-aggregator-grpc`, `-docs`), злитих у `lab-06` через `--no-ff`. На GitHub опубліковано лише `lab-06`.
+* **Перед здачею Лаб. 06** злийте PR #4 (`lab-05` → `main`) кнопкою **«Create a merge commit»** — не squash і не rebase. Тоді `main..lab-06` міститиме лише коміти Лаб. 06. Squash створив би новий коміт, і коміти Лаб. 05 знову потрапили б у діапазон.
+* Лаб. 06 здається **до** злиття `lab-06` у `main`.
 
 ---
 
 ## 13. Відповідність критеріям приймання
 
-| Критерій | Де виконано |
-|---|---|
-| Структура Aspire solution: AppHost, ServiceDefaults, Gateway, Aggregator, три мікросервіси | §3, [Recruitment.sln](Recruitment.sln) |
-| AppHost запускає всі компоненти, включно з контейнерами SQL Server і MongoDB | [AppHost.cs](src/Recruitment.AppHost/AppHost.cs), §4 |
-| ServiceDefaults — однакове структуроване логування Serilog для всіх сервісів | [Extensions.cs](src/Recruitment.ServiceDefaults/Extensions.cs) `AddSerilogLogging`, §6.1 |
-| OpenTelemetry: вхідні запити, вихідні HTTP-виклики, операції з БД (SQL і MongoDB) | `ConfigureOpenTelemetry`, §6.3; тест `DatabaseTracingTests` |
-| Gateway маршрутизує через YARP із service discovery | [appsettings.json](src/Recruitment.ApiGateway/appsettings.json), `AddServiceDiscoveryDestinationResolver`, §7.1; `GatewayTests` |
-| CorrelationId генерується в Gateway і передається через усі сервіси | §6.2, §7.2, §9.3 |
-| Наявні мікросервіси інтегровані з мінімальними змінами | §5: лише `Program.cs` і конфігурація логування |
-| Aggregator: паралельні запити через Task.WhenAll і часткові відмови | [RecruitmentAggregator.cs](src/Recruitment.Aggregator/Aggregation/RecruitmentAggregator.cs), §8.2, §9.5 |
-| Dashboard показує логи, трасування й метрики всіх компонентів | §9.4 |
-| Повний шлях Gateway → Aggregator → мікросервіси → БД в одному trace | §9.3 (один TraceId у п'яти сервісах), §9.4 |
-| Структуровані логи: ServiceName, CorrelationId, Environment, MachineName, TraceId, SpanId | §6.1 (справжній запис) |
-| Gateway логує рішення про маршрутизацію, тривалість і помилки | [ProxyRoutingMiddleware.cs](src/Recruitment.ApiGateway/ProxyRoutingMiddleware.cs), [GatewayTrafficMiddleware.cs](src/Recruitment.ApiGateway/GatewayTrafficMiddleware.cs), §7.3 |
-| Typed HttpClients в Aggregator працюють через service discovery і передають CorrelationId | [UpstreamClients.cs](src/Recruitment.Aggregator/Clients/UpstreamClients.cs), §8.1; §9.3 |
+| Критерій | Де реалізовано | Перевірка |
+|---|---|---|
+| Локальний кеш через `IMemoryCache` з обмеженням розміру й політиками витіснення | [CachingExtensions.cs](src/Recruitment.ServiceDefaults/Caching/CachingExtensions.cs) (`SizeLimit`, `CompactionPercentage`), [TwoLevelCache.SetL1](src/Recruitment.ServiceDefaults/Caching/TwoLevelCache.cs) (Size, absolute/sliding, priority), [CatalogCache.cs](src/VacancyCatalog.Api/Caching/CatalogCache.cs) | `TwoLevelCacheTests`, §4 |
+| Redis через AppHost, підключений через Aspire-інтеграцію | [AppHost.cs](src/Recruitment.AppHost/AppHost.cs) (`AddRedis().WithDataVolume()`, `WithReference`, `WaitFor`), `AddRedisDistributedCache("redis")` | health `L1 + RedisCacheImpl`, `pubsub: subscribed` |
+| Розподілений кеш через `IDistributedCache` з Redis для спільних даних | [TwoLevelCache.cs](src/Recruitment.ServiceDefaults/Caching/TwoLevelCache.cs) (JSON, префікси, Brotli), кеш агрегатів | `RedisCacheIntegrationTests`, `HIT-L2` у [l2-output.txt](docs/lab06/l2-output.txt) |
+| Дворівневий кеш: `IMemoryCache` — L1, Redis — L2 | [TwoLevelCache.cs](src/Recruitment.ServiceDefaults/Caching/TwoLevelCache.cs), [CacheInvalidationBus.cs](src/Recruitment.ServiceDefaults/Caching/CacheInvalidationBus.cs) | §5, `X-Cache: HIT-L1 / HIT-L2 / MISS` |
+| Контракти Protocol Buffers для доменних сутностей | [catalog.proto](src/VacancyCatalog.Api/Protos/catalog.proto), [hiring.proto](src/Recruitment.Api/Protos/hiring.proto), [talent.proto](src/TalentProfiles.WebApi/Protos/talent.proto), [common.proto](src/Recruitment.ServiceDefaults/Protos/recruitment/common.proto) | збирання |
+| gRPC-сервіси з перетворенням моделей і `RpcException` | `*GrpcService.cs`, `*GrpcMapping.cs`, `*GrpcExceptionMapper.cs`, [GrpcServerInterceptor](src/Recruitment.ServiceDefaults/Grpc/GrpcServerInterceptor.cs) | `CatalogGrpcTests`, `HiringGrpcTests`, `TalentGrpcTests` |
+| Типізовані gRPC-клієнти Aggregator для всіх сервісів із service discovery | [UpstreamRegistration.cs](src/Recruitment.Aggregator/Clients/UpstreamRegistration.cs) | `AggregatorGrpcTests`, [logs-grpc-trace.txt](docs/lab06/logs-grpc-trace.txt) |
+| Паралельні gRPC-виклики `Task.WhenAll` з частковими відмовами | [RecruitmentAggregator.cs](src/Recruitment.Aggregator/Aggregation/RecruitmentAggregator.cs) | `Independent_grpc_calls_run_in_parallel`, `Unavailable_service_is_retried_once_then_gives_partial_response`, [partial-catalog-down.txt](docs/lab06/partial-catalog-down.txt) |
+| OpenTelemetry трасує gRPC зі зв'язками батько–нащадок | [GrpcClientInterceptor](src/Recruitment.ServiceDefaults/Grpc/GrpcClientInterceptor.cs), [GrpcTelemetry](src/Recruitment.ServiceDefaults/Grpc/GrpcTelemetry.cs), `AddSource(Recruitment.Grpc)` в [Extensions.cs](src/Recruitment.ServiceDefaults/Extensions.cs) | один trace id через Gateway → Aggregator → 3 сервіси ([logs-grpc-trace.txt](docs/lab06/logs-grpc-trace.txt)) |
+| Serilog логує gRPC і кеш зі структурованими властивостями | interceptors, [TwoLevelCache](src/Recruitment.ServiceDefaults/Caching/TwoLevelCache.cs) | §4.4, §8.2 |
+| Метрики попадань у кеш у Dashboard | [CacheMetrics.cs](src/Recruitment.ServiceDefaults/Caching/CacheMetrics.cs) (`Recruitment.Cache`), `AddMeter` у ServiceDefaults | `TwoLevelCacheTests` (MetricCollector), §8.5 |
+| Покращення продуктивності виміряне порівнянням HTTP і gRPC | `demo-lab06.sh bench` / `load` | §9 |
+| CorrelationId у метаданих усіх gRPC-викликів | `CorrelationIdHandler` (ServiceDefaults) — gRPC-клієнти з фабрики HttpClient | `AggregatorGrpcTests` (кожен gRPC-запит), логи всіх сервісів за `[lab06-card-3]` |
 
 ---
 
 ## 14. Відповіді на контрольні питання
 
-**1. Роль AppHost і ServiceDefaults. Чому AppHost без бізнес-логіки?**
+**1. Які переваги має gRPC над HTTP REST для комунікації між Aggregator і мікросервісами? Чому для gRPC важливий HTTP/2?**
 
-* AppHost описує, *що* запустити й як ресурси пов'язані між собою: контейнери, бази, проєкти, посилання, порядок. Він керує життєвим циклом цих ресурсів під час розробки і генерує їм конфігурацію: рядки підключення, адреси сервісів, OTLP-endpoint.
-* ServiceDefaults — бібліотека, яку підключає кожен сервіс. Вона дає однакові наскрізні можливості: логування, трасування, health checks, service discovery, resilience, CorrelationId.
-* AppHost — інструмент розробки й опис топології, у production його немає. Бізнес-логіка в ньому не виконалася б у розгорнутій системі й зв'язала б оркестрацію з доменом.
+Переваги gRPC:
 
-**2. Як працює service discovery? Чому `recruitment-api` можна використовувати як адресу?**
+* строгий контракт `.proto`, з якого генеруються і сервер, і клієнт — невідповідність типів видно під час збирання, а не в продакшні;
+* компактний бінарний формат Protocol Buffers замість JSON: менше байтів і немає парсингу тексту;
+* вбудовані deadline, що передаються серверу, коди статусів, метадані й trailers, retry policy каналу, streaming.
 
-* `WithReference(hiring)` передає сервісу-клієнту конфігурацію `services__recruitment-api__https__0=https://localhost:7067` (і `__http__0`).
-* `AddServiceDiscovery()` у HttpClient або resolver YARP підставляє її замість хоста `recruitment-api` в URI.
-* Схема `https+http://` означає «HTTPS, якщо є, інакше HTTP».
-* В іншому середовищі (Kubernetes) те саме ім'я резолвиться через DNS або іншого провайдера, і код не змінюється.
+HTTP/2 — транспорт gRPC:
 
-**3. Різниця між `WithReference()` і `WaitFor()`. Чому потрібні обидва?**
+* **мультиплексування:** багато одночасних викликів в одному TCP/TLS-з'єднанні, кожен — окремий stream. Паралельні виклики `Task.WhenAll` не потребують пулу з'єднань і не стоять у черзі за одним запитом;
+* стиснення заголовків HPACK;
+* trailers після тіла — саме в них передається статус виклику (`grpc-status`) і наш `x-cache`.
 
-* `WithReference` — це *конфігурація*: рядок підключення чи адреса потрібного ресурсу.
-* `WaitFor` — це *порядок запуску*: ресурс не стартує, доки залежність не стане Running/Healthy.
-* Без `WaitFor` сервіс отримав би рядок підключення до бази, яка ще не приймає з'єднань, і впав би на міграції чи сідінгу. Без `WithReference` він би дочекався бази, але не знав би, як до неї підключитися.
+Без HTTP/2 немає ні trailers, ні мультиплексування, тому gRPC вимагає HTTP/2. Тут його узгоджує ALPN на HTTPS-endpoint `Http1AndHttp2`.
 
-**4. Чим CorrelationId відрізняється від TraceId? Навіщо обидва?**
+**2. Коли використовувати локальне кешування, а коли розподілене? Які компроміси?**
 
-* TraceId генерує OpenTelemetry. Він технічний, змінюється з кожним новим trace, і його може не бути, якщо trace не потрапив у вибірку.
-* CorrelationId — ідентифікатор звернення на рівні застосунку:
-  * клієнт може передати власний (номер тікета підтримки);
-  * він повертається клієнту, логується завжди, незалежно від sampling;
-  * його можна зберегти в бізнес-даних;
-  * він може об'єднати кілька trace одного звернення (повтори, асинхронні кроки).
-* TraceId потрібен для аналізу продуктивності й структури викликів, CorrelationId — для пошуку конкретного звернення.
+| | Локальний кеш (`IMemoryCache`) | Розподілений кеш (Redis) |
+|---|---|---|
+| Швидкість | найшвидший (наносекунди, без серіалізації й мережі) | мережевий виклик і серіалізація — повільніше |
+| Спільність | свій у кожного екземпляра; дублюється між репліками | спільний для всіх екземплярів |
+| Після перезапуску | зникає | переживає перезапуск сервісу |
+| Ризики | репліки можуть бачити різні версії даних | ще одна залежність, яка може впасти |
+| Добре для | невеликих «гарячих» даних, яким можна трохи застаріти (довідники) | даних, які мають бути однаковими для всіх екземплярів, і дорогих обчислень, що варто ділити (агрегати) |
 
-**5. Як CorrelationId передається від Gateway до сервісів і далі?**
+Тому тут обидва разом, а для Redis — таймаут, circuit breaker і робота без нього.
 
-1. Middleware Gateway пише його в `Request.Headers`.
-2. YARP копіює заголовки вхідного запиту в проксований.
-3. Middleware сервісу (Aggregator) бере його з заголовка.
-4. `CorrelationIdHandler` додає той самий заголовок у кожен вихідний запит typed-клієнтів.
-5. Middleware мікросервісів знову бере його з заголовка.
+**3. Як працює дворівневе кешування і чому L1 має коротший TTL, ніж L2?**
 
-На кожному кроці id потрапляє в `LogContext`.
+Читання йде L1 → L2 → база. Попадання в L2 копіюється в L1, а дані з бази записуються в обидва рівні.
 
-**6. Чому логи Serilog лише в консолі не з'являються у Structured logs?**
+L1 кожного екземпляра — окрема копія. Якщо дані змінилися й L2 оновили, копії в L1 інших екземплярів залишаються старими до кінця свого TTL. Короткий TTL L1 обмежує цю застарілість кількома десятками секунд або хвилинами, а довгий TTL L2 тримає «правду» в одному місці. Якби L1 жив довше за L2, застаріла копія в пам'яті пережила б і оновлення, і закінчення запису в Redis.
 
-Вкладка Structured logs отримує записи по OTLP від провайдера логування OpenTelemetry. Консоль Dashboard просто показує stdout процесу як текст. Serilog за замовчуванням замінює логування повністю, тому без `writeToProviders: true` провайдер OpenTelemetry не отримує жодного запису.
+Тут додатково є pub/sub-інвалідація, яка прибирає L1 одразу. TTL лишається запасним механізмом на випадок втраченого повідомлення.
 
-**7. Що таке span і trace? Як в одному trace опиняються spans різних сервісів?**
+**4. Що таке cache-aside і як правильно реалізувати інвалідацію при записі?**
 
-* Span — одиниця роботи з початком, тривалістю, атрибутами й статусом: вхідний HTTP-запит, виклик HttpClient, SQL-команда.
-* Trace — дерево spans з одним TraceId.
-* HttpClient-інструментація і YARP передають заголовок W3C `traceparent` (TraceId + id батьківського span-а). ASP.NET Core-інструментація сервісу продовжує trace з цього контексту, тож spans різних процесів мають спільний TraceId і правильних батьків.
+Cache-aside: застосунок сам керує кешем. Читання — перевірити кеш; при промаху прочитати з джерела й покласти в кеш. Запис іде в базу, а кеш після нього **інвалідується** (видаляється), а не оновлюється.
 
-**8. Чому `Task.WhenAll`, а не послідовні виклики? Чому заборонені `Task.WaitAll` і `.Result`?**
+Правила правильної інвалідації:
 
-* Незалежні виклики паралельно займають стільки часу, скільки найповільніший з них, а не їх суму.
-* `WaitAll` і `.Result` блокують потік пулу на весь час очікування мережі. Під навантаженням це виснажує пул потоків і знижує масштабованість, а з контекстом синхронізації може спричинити deadlock.
-* `await Task.WhenAll` звільняє потік, поки триває I/O.
+* виконувати її **синхронно** після успішного `SaveChanges` і до відповіді клієнтові — інакше наступний запит отримає старі дані;
+* прибирати **всі** ключі, які містять змінені дані: картку, списки, агрегати;
+* для необмежених сімейств ключів (комбінації фільтрів) використовувати ключ-версію;
+* не скасовувати інвалідацію разом із запитом: дані в базі вже змінені, тому `CancellationToken.None`;
+* якщо кеш недоступний, запам'ятати інвалідацію й виконати, щойно він повернеться;
+* повідомити інші екземпляри (pub/sub).
 
-**9. Як Aggregator має поводитися, якщо один із сервісів недоступний?**
+**5. Як Protocol Buffers забезпечують зворотну сумісність і чому номери полів не можна змінювати?**
 
-* Повертати те, що вдалося зібрати (200), і пояснювати, чого бракує: `warnings` і `sources` зі станом і причиною. Помилку треба детально залогувати.
-* Відмовляти (503) лише тоді, коли недоступні дані, без яких відповідь втрачає сенс, — тут це сама заявка.
-* Короткі таймаути потрібні, щоб «часткова» відповідь не стала «повільною».
+У бінарному повідомленні немає імен полів — лише пари «номер поля + тип кодування» → значення.
 
-**10. Навіщо Gateway, якщо клієнт міг би звертатися до сервісів напряму?**
+* **Сумісність:** парсер пропускає невідомі номери, зберігаючи їх як unknown fields, а відсутні поля отримують значення за замовчуванням. Тому новий сервер може додавати поля з новими номерами, і старі клієнти працюватимуть далі. Новий клієнт так само читає повідомлення старого сервера.
+* **Чому номери не можна змінювати:** номер — це і є ідентичність поля. Якщо змінити його, старий клієнт не впізнає поле: значення тихо зникне (стане 0 чи ""), а може й потрапити в інше поле з тим самим номером. Помилки при цьому немає — ламаються дані (§10, перевірка 5).
 
-* Одна адреса замість п'яти; внутрішня топологія схована, сервіси можна переміщати, масштабувати й перейменовувати.
-* Наскрізні задачі в одному місці: CorrelationId, логування трафіку, метрики, таймаути, ліміти розміру тіла, а надалі автентифікація й rate limiting.
-* Єдиний формат помилок для недоступних сервісів.
+Тому поле можна лише додати з новим номером або видалити, зарезервувавши номер і ім'я (`reserved 5; reserved "old_name";`).
 
-**11. Що станеться з агрегувальним запитом, якщо Aggregator без обробки часткових відмов, а один сервіс недоступний?**
+**6. Як Task.WhenAll пришвидшує паралельні gRPC-виклики в Aggregator?**
 
-`await Task.WhenAll` кине виняток першої невдалої задачі. Клієнт отримає 500, хоча дані інших двох сервісів були вже отримані. Крім того, запит чекатиме повний таймаут недоступного сервісу. Тобто відмова одного сервісу каскадно «валить» усю функцію, а Aggregator стає єдиною точкою відмови для всіх сервісів, які він опитує.
+Незалежні виклики запускаються одразу, без `await` кожного по черзі. `Task.WhenAll` чекає завершення всіх. Загальний час ≈ найдовший виклик, а не сума: у вимірюванні сума 5 викликів — 10.9 мс, а найдовший — 3.6 мс.
+
+Потоки не блокуються: на відміну від `Task.WaitAll` чи `.Result`, асинхронне очікування нічого не тримає. gRPC-канал мультиплексує всі виклики до одного сервісу в одному HTTP/2-з'єднанні, тож паралельність не коштує нових з'єднань.
+
+Помилки кожної гілки перехоплюються окремо (`CallAsync`), тож одна відмова не скасовує інші — звідси часткова відповідь.
+
+**7. Як CorrelationId потрапляє в метадані gRPC-виклику без окремого коду в Aggregator?**
+
+`AddGrpcClient` створює gRPC-канал поверх HttpClient з `IHttpClientFactory`. Отже до gRPC-клієнтів застосовуються всі обробники з `ConfigureHttpClientDefaults` у ServiceDefaults, зокрема `CorrelationIdHandler`. Він бере CorrelationId поточного вхідного запиту й додає заголовок `X-Correlation-Id` до вихідного.
+
+Метадані gRPC і є заголовками HTTP/2, тож сервіс бачить їх як метадані виклику. На сервері той самий `CorrelationIdMiddleware` кладе значення в контекст логування.
+
+**8. Як OpenTelemetry трасує gRPC-виклики та пов'язує spans клієнта й сервера?**
+
+* **На клієнті** `GrpcClientInterceptor` створює span виклику (ActivitySource `Recruitment.Grpc`, атрибути `rpc.*`). Вкладений HTTP/2-запит фіксує інструментація HttpClient, і вона ж записує в заголовки `traceparent` з trace id і id поточного span.
+* **На сервері** інструментація ASP.NET Core читає `traceparent` і створює серверний span як **нащадка** клієнтського — з тим самим trace id. `GrpcServerInterceptor` додає до нього `rpc.service`, `rpc.method` і `rpc.grpc.status_code`.
+
+Так ланцюжок Gateway → Aggregator → gRPC → сервіс → SQL / MongoDB / Redis стає одним trace у Dashboard.
+
+**9. Як правильно обрати TTL для різних типів даних у кеші?**
+
+TTL — компроміс між навантаженням на джерело і допустимою застарілістю. Від чого він залежить:
+
+* **Як часто змінюються дані й наскільки шкідливі застарілі дані.** Довідники — довгий TTL і absolute expiration (навички: 10 хв / 1 год). Картки сутностей, що змінюються рідко, — середній TTL плюс sliding, щоб у пам'яті лишалось лише «гаряче» (вакансія: 5 хв / 30 хв).
+* **Чи є подієва інвалідація.** Якщо є, TTL — лише страховка, і його можна робити довшим.
+* **Скільки варіантів ключів.** Списки з фільтрами — короткий TTL (30 с / 2 хв).
+* **Чутливість.** Персональні дані — не кешувати або дуже короткий TTL.
+* **Зв'язок між рівнями.** L1 завжди коротший за L2. Агрегат коротший за кеші джерел (30 с), інакше він виглядатиме «свіжішим», ніж дані, з яких його зібрано.
+* **Вартість промаху.** Що дорожче джерело, то вигідніший довший TTL.
+
+**10. Чому часткову агреговану відповідь не варто кешувати?**
+
+Часткова відповідь — наслідок тимчасового збою одного сервісу, а не властивість даних. Якщо її закешувати, збій «застигне»: навіть коли сервіс відновиться за секунду, усі клієнти до кінця TTL отримуватимуть картку без вакансії з попередженням про недоступність.
+
+До того ж кеш ділиться між усіма екземплярами Aggregator, тож один збій зіпсував би відповіді всім. Тому кешується лише повна відповідь, а часткова щоразу збирається заново: у [partial-catalog-down.txt](docs/lab06/partial-catalog-down.txt) повторний запит — знову `MISS`.
+
+---
+
+## 15. Примітки й обмеження
+
+* **Час через gRPC — у UTC.** `google.protobuf.Timestamp` — це момент часу без часового поясу, тож дати з gRPC приходять як UTC: у JSON картки з суфіксом `Z`. Через REST сервіси віддають `DateTime` без зазначення поясу. Значення ті самі, різниться лише запис.
+* **Без подій змін.** Кандидат (Hiring) і резюме (Talent) змінюються без подій для Aggregator. Картка заявки побачить ці зміни не пізніше ніж за TTL агрегату (30 с) або одразу — з `Cache-Control: no-cache`.
+* **REST-ендпоінт нотаток співбесід не кешується.** `GET /api/interview-notes?...` — загальний пошук із фільтрами й пагінацією. Кешується gRPC-метод конкретної заявки, яким користується Aggregator (§9).
+* **Stampede.** Одночасні промахи того самого ключа не об'єднуються (§5.4).
+* **Health під час збою Redis.** Поки Redis недоступний, `/health` сервісів — Degraded. Сервіс прибирає цей стан при першій операції з кешем після паузи circuit breaker (15 с), а не одразу після запуску Redis.

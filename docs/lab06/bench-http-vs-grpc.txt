@@ -1,0 +1,17 @@
+##### HTTP (REST, Лаб. 05) проти gRPC (Лаб. 06): картка заявки 1, 100 запитів кожним транспортом
+Cache-Control: no-cache — агрегат збирається щоразу (5 викликів сервісів); кеші сервісів працюють для обох.
+Час відповіді Aggregator (curl, через Gateway):
+  grpc   n=100  avg=13.8 ms  p50=12.6 ms  p95=21.0 ms
+  http   n=100  avg=16.6 ms  p50=14.8 ms  p95=25.7 ms
+Сума тривалостей 5 викликів сервісів (sources[].elapsedMs):
+  grpc   n=100  avg=10.9 ms  p50=10.0 ms  p95=14.0 ms
+  http   n=100  avg=12.1 ms  p50=11.0 ms  p95=15.0 ms
+Найдовший виклик (критичний шлях паралельних гілок):
+  grpc   n=100  avg=3.6 ms  p50=3.0 ms  p95=6.0 ms
+  http   n=100  avg=3.8 ms  p50=3.0 ms  p95=5.0 ms
+Окремі виклики, середнє (мс): ресурс | gRPC | HTTP
+  application 1                               3.0    2.3
+  candidate 1                                 2.7    2.5
+  interview notes of application 1            1.1    3.7
+  resume 650000000000000000001001             2.9    2.4
+  vacancy 1                                   1.3    1.2

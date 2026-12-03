@@ -1,0 +1,55 @@
+##### 1. КЕШ СЕРВІСУ: вакансія 1 (vacancy-catalog-api, L1 5 хв + sliding 1 хв, L2 30 хв)
+Зміна зарплати → інвалідація catalog:vacancy:1 → наступне читання з бази (MISS), повторні — з пам'яті (HIT-L1)
+== PUT /api/vacancies/1/salary -> 200 0.819674s  [lab06-put] 
+{"id":1,"title":"Senior .NET Developer","slug":"softonix-senior-dotnet-developer","description":"Розробка мікросервісів на ASP.NET Core, робота з SQL Server і RabbitMQ.","company":{"id":1,"name":"Softonix","slug":"softonix","industry":"IT Outsourcing","websiteUrl":"htt
+== GET /api/vacancies/1 -> 200 0.089005s  [lab06-get-1] X-Cache: vacancy=MISS
+== GET /api/vacancies/1 -> 200 0.011295s  [lab06-get-2] X-Cache: vacancy=HIT-L1
+== GET /api/vacancies/1 -> 200 0.009101s  [lab06-get-3] X-Cache: vacancy=HIT-L1
+salaryMax у відповіді: "salaryMax":6831.00 (записано 6831)
+Список вакансій (версія сімейства змінилась → нові ключі):
+== GET /api/vacancies?page=1&pageSize=5 -> 200 0.170285s  [lab06-list-1] X-Cache: vacancy-list=MISS
+== GET /api/vacancies?page=1&pageSize=5 -> 200 0.010699s  [lab06-list-2] X-Cache: vacancy-list=HIT-L1
+Довідник навичок (прогрівається на старті):
+== GET /api/skills -> 200 0.013956s  [lab06-skills] X-Cache: skills=HIT-L1
+
+##### 2. AGGREGATOR ЧЕРЕЗ gRPC: картка заявки 1 (5 паралельних gRPC-викликів, x-cache сервісів у sources[])
+== GET /api/aggregator/applications/1/full -> 200 1.588548s  [lab06-card-1] X-Cache: aggregator-card=MISS
+  {"service":"recruitment-api","resource":"application 1","status":"ok","elapsedMs":600,"transport":"grpc"}
+  {"service":"recruitment-api","resource":"candidate 1","status":"ok","elapsedMs":94,"transport":"grpc"}
+  {"service":"vacancy-catalog-api","resource":"vacancy 1","status":"ok","elapsedMs":165,"transport":"grpc","cache":"vacancy=HIT-L1"}
+  {"service":"talent-profiles-api","resource":"interview notes of application 1","status":"ok","elapsedMs":251,"transport":"grpc","cache":"application-interviews=HIT-L2"}
+  {"service":"talent-profiles-api","resource":"resume 650000000000000000001001","status":"ok","elapsedMs":407,"transport":"grpc"}
+== GET /api/aggregator/applications/1/full -> 200 0.034271s  [lab06-card-2] X-Cache: aggregator-card=HIT-L2
+Cache-Control: no-cache — зібрати заново (і оновити кеш):
+== GET /api/aggregator/applications/1/full -> 200 0.051777s  [lab06-card-3] X-Cache: aggregator-card=BYPASS
+  {"service":"recruitment-api","resource":"application 1","status":"ok","elapsedMs":13,"transport":"grpc"}
+  {"service":"recruitment-api","resource":"candidate 1","status":"ok","elapsedMs":6,"transport":"grpc"}
+  {"service":"vacancy-catalog-api","resource":"vacancy 1","status":"ok","elapsedMs":6,"transport":"grpc","cache":"vacancy=HIT-L1"}
+  {"service":"talent-profiles-api","resource":"interview notes of application 1","status":"ok","elapsedMs":5,"transport":"grpc","cache":"application-interviews=HIT-L1"}
+  {"service":"talent-profiles-api","resource":"resume 650000000000000000001001","status":"ok","elapsedMs":10,"transport":"grpc"}
+Те саме через REST-клієнти (Development, заголовок X-Aggregator-Transport: http):
+== GET /api/aggregator/applications/1/full -> 200 0.399240s  [lab06-card-http] X-Cache: aggregator-card=BYPASS
+  {"service":"recruitment-api","resource":"application 1","status":"ok","elapsedMs":168,"transport":"http"}
+  {"service":"recruitment-api","resource":"candidate 1","status":"ok","elapsedMs":33,"transport":"http"}
+  {"service":"vacancy-catalog-api","resource":"vacancy 1","status":"ok","elapsedMs":27,"transport":"http","cache":"vacancy=HIT-L1"}
+  {"service":"talent-profiles-api","resource":"interview notes of application 1","status":"ok","elapsedMs":159,"transport":"http"}
+  {"service":"talent-profiles-api","resource":"resume 650000000000000000001001","status":"ok","elapsedMs":53,"transport":"http"}
+
+##### 3. ПОДІЄВА ІНВАЛІДАЦІЯ АГРЕГАТІВ (Redis pub/sub): зміна вакансії в каталозі → картка STALE, воронка MISS
+== GET /api/aggregator/vacancies/1/pipeline -> 200 0.124319s  [lab06-pipe-1] X-Cache: aggregator-pipeline=MISS
+== GET /api/aggregator/vacancies/1/pipeline -> 200 0.034037s  [lab06-pipe-2] X-Cache: aggregator-pipeline=HIT-L2
+== PUT /api/vacancies/1/salary -> 200 0.043455s  [lab06-put-2] 
+== GET /api/aggregator/vacancies/1/pipeline -> 200 0.032316s  [lab06-pipe-3] X-Cache: aggregator-pipeline=MISS
+== GET /api/aggregator/applications/1/full -> 200 0.039462s  [lab06-card-4] X-Cache: aggregator-card=HIT-L2, aggregator-card=STALE
+
+##### 4. gRPC NOT_FOUND → 404, часткова відповідь — не кешується
+== GET /api/aggregator/applications/999999/full -> 404 0.058452s  [lab06-404] X-Cache: aggregator-card=MISS
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"Application not found","status":404,"detail":"Application 999999 does not exist.","traceId":"00-427c785039d024d2a79726f743ee1a35-3d5aa8d98bb8baed-03","correlationId":"lab06-404"}
+
+
+##### 5. HEALTH: стан кешу (L1, L2, pub/sub, частки попадань)
+vacancy-catalog-api: Healthy | {"name":"cache","status":"Healthy","description":"L1 + RedisCacheImpl","durationMs":0.1,"data":{"l1.entries":11,"l1.sizeKb":22,"l1.hits":9,"l1.misses":12,"l1.hitRatio":0.4286,"l2.backend":"RedisCacheImpl","l2.hits":8,"l2.misses":4,"l2.hitRatio":0.6667,"l2.errors":0,"l2.pendingInvalidations":0,"invalidations":4,"evictions":0,"pubsub":"subscribed"}
+aggregator:          Healthy | {"name":"cache","status":"Healthy","description":"L1 + RedisCacheImpl","durationMs":0,"data":{"l1.entries":1,"l1.sizeKb":1,"l1.hits":0,"l1.misses":0,"l1.hitRatio":0,"l2.backend":"RedisCacheImpl","l2.hits":3,"l2.misses":4,"l2.hitRatio":0.4286,"l2.errors":0,"l2.pendingInvalidations":0,"invalidations":4,"evictions":0,"pubsub":"subscribed"}
+
+Метрики (Dashboard → Metrics): cache.hits, cache.misses, cache.hit_ratio, cache.invalidations,
+rpc.client.duration (aggregator), rpc.server.duration (сервіси). Traces: aggregator → catalog.CatalogService/GetVacancy …

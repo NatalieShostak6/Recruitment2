@@ -1,0 +1,26 @@
+# Лаб. 06 — Redis зупинено (docker stop), а потім запущено знову: логи сервісів під час сценарію
+# docs/lab06/redis-down-output.txt (bash scripts/demo-lab06.sh redis).
+# Що видно: перша операція з Redis чекає не довше L2Timeout (1 с) і «вимикає» L2 на 15 с (circuit breaker) —
+# далі L1 → база без затримок; інвалідації, які не вдалося виконати в Redis, ставляться в чергу й виконуються
+# першими, щойно Redis повернувся (інакше він віддав би застарілу картку вакансії).
+
+19:47:36.450 vacancy-catalog-api DEBU Cache hit catalog:vacancy:1 on L1 (vacancy, http): 1930 bytes, expires in 248 s  [lab06-noredis-1]  trace=9704ff12
+19:47:36.616 vacancy-catalog-api DEBU Cache hit catalog:vacancy:1 on L1 (vacancy, http): 1930 bytes, expires in 248 s  [lab06-noredis-2]  trace=f1d82d1d
+19:47:36.775 vacancy-catalog-api INFO Retrying L2 cache (Redis) after a 15 s pause  [lab06-noredis-3]  trace=12593a43
+19:47:37.782 vacancy-catalog-api WARN L2 cache (Redis) failed on remove of catalog:vacancy:1: TimeoutException. Bypassing Redis for 15 s (L1 -> source)  [lab06-noredis-3]  trace=12593a43
+19:47:37.782 vacancy-catalog-api INFO Cache invalidated ["catalog:vacancy:1"], reason VacancySalaryChanged  [lab06-noredis-3]  trace=12593a43
+19:47:37.782 vacancy-catalog-api INFO Cache version catalog:vacancies:version bumped to 1a23d72b6b682fb, reason VacancySalaryChanged  [lab06-noredis-3]  trace=12593a43
+19:47:37.950 vacancy-catalog-api DEBU Cache miss catalog:vacancy:1 (vacancy, http): loaded from source in 3.6 ms, stored 1929 bytes (L1 TTL 300 s, L2 TTL 1800 s)  [lab06-noredis-4]  trace=7e7b47dd
+19:47:38.091 aggregator          INFO Retrying L2 cache (Redis) after a 15 s pause  [lab06-noredis-5]  trace=6e0fa1ae
+19:47:39.094 aggregator          WARN L2 cache (Redis) failed on get of aggregator:application:1:card: TimeoutException. Bypassing Redis for 15 s (L1 -> source)  [lab06-noredis-5]  trace=6e0fa1ae
+19:47:39.114 talent-profiles-api INFO Retrying L2 cache (Redis) after a 15 s pause  [lab06-noredis-5]  trace=6e0fa1ae
+19:47:39.116 vacancy-catalog-api DEBU Cache hit catalog:vacancy:1 on L1 (vacancy, grpc): 1929 bytes, expires in 298 s  [lab06-noredis-5]  trace=6e0fa1ae
+19:47:40.124 talent-profiles-api WARN L2 cache (Redis) failed on get of talent:application:1:interviews: TimeoutException. Bypassing Redis for 15 s (L1 -> source)  [lab06-noredis-5]  trace=6e0fa1ae
+19:47:40.128 talent-profiles-api DEBU Cache miss talent:application:1:interviews (application-interviews, grpc): loaded from source in 3.5 ms, stored 713 bytes (L1 TTL 30 s, L2 TTL 300 s)  [lab06-noredis-5]  trace=6e0fa1ae
+19:47:40.133 aggregator          DEBU Cache miss aggregator:application:1:card (aggregator-card, http): loaded from source in 1038.5 ms, stored 4745 bytes (L1 TTL 0 s, L2 TTL 30 s)  [lab06-noredis-5]  trace=6e0fa1ae
+19:47:45.951 vacancy-catalog-api DEBU Cache miss catalog:vacancies:1a23d72b6b682fb:13d7c6a7699a4366 (vacancy-list, http): loaded from source in 4.9 ms, stored 2239 bytes (L1 TTL 30 s, L2 TTL 120 s)  [lab06-redis-back-1]  trace=7829fe09
+19:47:51.293 vacancy-catalog-api DEBU Cache miss catalog:vacancies:1a23d72b6b682fb:0b57c538475b4c1d (vacancy-list, http): loaded from source in 6 ms, stored 2570 bytes (L1 TTL 30 s, L2 TTL 120 s)  [lab06-redis-back-2]  trace=213110d2
+19:47:56.629 vacancy-catalog-api INFO Retrying L2 cache (Redis) after a 15 s pause  [lab06-redis-back-3]  trace=0ac4c659
+19:47:56.632 vacancy-catalog-api INFO L2 cache (Redis) is back: 2 pending invalidations applied  [lab06-redis-back-3]  trace=0ac4c659
+19:47:56.640 vacancy-catalog-api DEBU Cache miss catalog:vacancies:1a23d72b6b682fb:49dfedb8ddf595b0 (vacancy-list, http): loaded from source in 4.9 ms, stored 2930 bytes (L1 TTL 30 s, L2 TTL 120 s)  [lab06-redis-back-3]  trace=0ac4c659
+19:47:56.933 vacancy-catalog-api DEBU Cache hit catalog:vacancy:1 on L1 (vacancy, http): 1929 bytes, expires in 281 s  [lab06-redis-back-get]  trace=e6e7f09f
