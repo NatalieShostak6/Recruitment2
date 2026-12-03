@@ -1,33 +1,39 @@
-# Recruitment — Talent Profiles API (Практичне заняття №4)
+# Recruitment — мікросервісна платформа на .NET Aspire (Практичне заняття №5)
 
-**Тема:** ASP.NET. Clean Architecture при розробці веб-додатків на базі MongoDB, принципі CQRS та патерні Mediator.
+**Тема:** побудова мікросервісної платформи з використанням .NET Aspire, OpenTelemetry для трасування та Serilog для структурованого логування.
 
-**Що це:** мікросервіс контексту **Talent Profiles** на MongoDB-базі **Проєкту №3** з Лаб. 01 (`talent_profiles`): резюме кандидатів і нотатки інтерв'юерів за раундами співбесід. Він побудований за Clean Architecture і має чотири шари з правильним напрямком залежностей. Кожна операція API — окрема команда чи запит MediatR. Некоректні дані відсіюють pipeline behaviors ще до обробника. Документи в MongoDB мають ту саму структуру, що й у Лаб. 01.
+**Що це:** три мікросервіси з Лаб. 02–04 об'єднано в одну платформу. Нові компоненти платформи:
 
-> Попередні роботи живуть у тому самому рішенні й запускаються тією ж командою:
+* **ServiceDefaults** — спільні Serilog, OpenTelemetry, CorrelationId, health checks і service discovery;
+* **API Gateway** на YARP — єдина точка входу `http://localhost:5000`;
+* **Aggregator** — збирає картку заявки з трьох сервісів паралельно й повертає часткову відповідь, якщо якийсь сервіс недоступний.
+
+Усе разом із контейнерами SQL Server і MongoDB запускається однією командою через AppHost. В Aspire Dashboard один запит простежується через усі сервіси: за TraceId і за CorrelationId.
+
+> Попередні роботи в тому самому рішенні:
 > Лаб. 01 — [docs/lab01-databases.md](docs/lab01-databases.md);
 > Лаб. 02 (Hiring API, ADO.NET + Dapper) — [docs/lab02-hiring-api.md](docs/lab02-hiring-api.md);
-> Лаб. 03 (Vacancy Catalog API, EF Core) — [docs/lab03-vacancy-catalog.md](docs/lab03-vacancy-catalog.md).
+> Лаб. 03 (Vacancy Catalog API, EF Core) — [docs/lab03-vacancy-catalog.md](docs/lab03-vacancy-catalog.md);
+> Лаб. 04 (Talent Profiles API, Clean Architecture + CQRS + MongoDB) — [docs/lab04-talent-profiles.md](docs/lab04-talent-profiles.md).
 
 ---
 
 ## Зміст
 
 1. [Швидкий старт](#1-швидкий-старт)
-2. [Схема шарів](#2-схема-шарів)
-3. [Частина 1. Структура рішення й пакети](#3-частина-1-структура-рішення-й-пакети)
-4. [Частина 2. Домен: сутності й Value Objects](#4-частина-2-домен-сутності-й-value-objects)
-5. [Частина 3. CQRS з MediatR](#5-частина-3-cqrs-з-mediatr)
-6. [Частина 4. Pipeline Behaviors](#6-частина-4-pipeline-behaviors)
-7. [Частина 5. Інфраструктура MongoDB](#7-частина-5-інфраструктура-mongodb)
-8. [Частина 6. Web API, AutoMapper, пагінація](#8-частина-6-web-api-automapper-пагінація)
-9. [Частина 7. Обробка помилок і валідація](#9-частина-7-обробка-помилок-і-валідація)
-10. [Частина 8. Сідінг, індекси, конфігурація](#10-частина-8-сідінг-індекси-конфігурація)
-11. [Тести](#11-тести)
-12. [Що здається](#12-що-здається)
-13. [Робота з Git](#13-робота-з-git)
-14. [Відповідність критеріям приймання](#14-відповідність-критеріям-приймання)
-15. [Відповіді на контрольні питання](#15-відповіді-на-контрольні-питання)
+2. [Архітектура платформи](#2-архітектура-платформи)
+3. [Частина 1. Структура рішення, залежності, пакети](#3-частина-1-структура-рішення-залежності-пакети)
+4. [Частина 2. AppHost — оркестрація](#4-частина-2-apphost--оркестрація)
+5. [Частина 3. Інтеграція наявних мікросервісів](#5-частина-3-інтеграція-наявних-мікросервісів)
+6. [Частина 4. ServiceDefaults](#6-частина-4-servicedefaults)
+7. [Частина 5. API Gateway на YARP](#7-частина-5-api-gateway-на-yarp)
+8. [Частина 6. Aggregator](#8-частина-6-aggregator)
+9. [Частина 7. Тестування та моніторинг](#9-частина-7-тестування-та-моніторинг)
+10. [Автоматичні тести](#10-автоматичні-тести)
+11. [Що здається](#11-що-здається)
+12. [Робота з Git](#12-робота-з-git)
+13. [Відповідність критеріям приймання](#13-відповідність-критеріям-приймання)
+14. [Відповіді на контрольні питання](#14-відповіді-на-контрольні-питання)
 
 ---
 
@@ -38,473 +44,649 @@
 | Що | Версія | Перевірка |
 |---|---|---|
 | .NET SDK | 10.0 | `dotnet --list-sdks` |
-| Docker Desktop | запущений | `docker info` |
+| Docker Desktop | запущений **заздалегідь** | `docker info` |
 | Довірений dev-сертифікат HTTPS | — | `dotnet dev-certs https --trust` (один раз) |
-| MongoDB Compass або mongosh | будь-яка | для перегляду документів і індексів |
+| Git Bash і curl | будь-які | для [scripts/demo-lab05.sh](scripts/demo-lab05.sh) |
 
-### 1.2. Запуск однією командою (Aspire)
+### 1.2. Паролі баз даних (один раз)
+
+Паролі SQL Server і MongoDB — це **параметри-секрети** AppHost (`sql-password`, `mongo-password`). У коді й у репозиторії їх немає. Задайте їх у user secrets AppHost:
+
+```bash
+dotnet user-secrets set "Parameters:sql-password"   "<складний пароль: A-z, 0-9, символ, ≥ 8>" --project src/Recruitment.AppHost
+dotnet user-secrets set "Parameters:mongo-password" "<пароль>"                                  --project src/Recruitment.AppHost
+```
+
+Якщо цього не зробити, Dashboard під час першого запуску сам попросить ввести значення. Пароль має лишатися тим самим між запусками. Дані зберігаються в постійних томах (`WithDataVolume`), а облікові записи контейнер створює лише під час першої ініціалізації тому.
+
+### 1.3. Запуск однією командою
 
 ```bash
 git clone https://github.com/NatalieShostak6/Recruitment2.git
 cd Recruitment2
-git checkout lab-04
+git checkout lab-05
 dotnet run --project src/Recruitment.AppHost
 ```
 
-Aspire піднімає контейнери SQL Server і **MongoDB** та запускає всі три API. Сервіс **`talent-profiles-api`** отримує рядок підключення `ConnectionStrings__TalentProfilesDb` (база `talent_profiles`). Ще до прийому запитів він створює колекції з JSON Schema й індекси, а потім наповнює порожні колекції документами Лаб. 01. У рядку `talent-profiles-api` в Aspire Dashboard є посилання **Swagger UI** (`https://localhost:7174/swagger`). Рядок підключення до MongoDB для Compass (з логіном і паролем, які згенерував Aspire) видно в деталях ресурсу `talent-profiles-api` — змінна оточення `ConnectionStrings__TalentProfilesDb`.
+У консолі з'явиться посилання на **Aspire Dashboard** (`https://localhost:17121/login?t=…`). Ресурси стартують у такому порядку:
 
-### 1.3. Запуск без Aspire (MongoDB з `docker-compose.yml` Лаб. 01)
+1. `sql`, `mongo`;
+2. бази `HiringDb`, `VacancyCatalogDb`, `TalentProfilesDb`;
+3. `recruitment-api`, `vacancy-catalog-api`, `talent-profiles-api`;
+4. `aggregator`;
+5. `gateway`.
 
-```bash
-docker compose up -d mongo                                   # MongoDB 7 на localhost:27017
-dotnet run --project src/TalentProfiles.WebApi --launch-profile https
-# Swagger: https://localhost:7174/swagger    Compass: mongodb://localhost:27017 → база talent_profiles
-```
+Кожен ресурс чекає, поки попередні стануть *Healthy*. На тестовій машині повторний старт (тома вже наповнені) зайняв близько 30 с, від команди до першої успішної картки через Gateway.
 
-У Development ([appsettings.Development.json](src/TalentProfiles.WebApi/appsettings.Development.json)) сервіс працює з базою `talent_profiles`, тобто з тією самою, яку створює скрипт Лаб. 01:
+Точка входу для клієнта — **`http://localhost:5000`** (Gateway). `GET /` повертає перелік маршрутів.
 
-* **скрипт Лаб. 01 уже запускали** → сервіс бере наявні дані. Індекси з тими самими іменами вже є («all indexes already exist»), сідінг пропускається («collection already has data»);
-* **база порожня** → сервіс сам створює колекції з валідаторами, індекси й seed-документи.
-
-Окрему базу можна задати змінною оточення: `MongoDb__DatabaseName=talent_profiles_demo`.
-
-### 1.4. Ліцензійний ключ MediatR / AutoMapper (необов'язково)
-
-MediatR 13+ і AutoMapper 15+ розповсюджує Lucky Penny Software; обидва покриває один безкоштовний Community-ключ. Без ключа все працює, лише в лог пишеться попередження `You do not have a valid license key ... This is allowed for development and testing scenarios`. Ключ не комітиться:
+### 1.4. Демонстрація
 
 ```bash
-dotnet user-secrets init --project src/TalentProfiles.WebApi
-dotnet user-secrets set "LuckyPenny:LicenseKey" "<ключ>" --project src/TalentProfiles.WebApi
+bash scripts/demo-lab05.sh            # маршрути, GET до кожного сервісу, POST/PUT/DELETE, агрегація, 404, обхід Gateway
+# зупинити talent-profiles-api в Dashboard (кнопка Stop), потім:
+bash scripts/demo-lab05.sh partial    # часткова відповідь Aggregator
 ```
 
-### 1.5. Демонстрація і запити
+Справжній вивід обох режимів лежить у [docs/lab05/demo-output.txt](docs/lab05/demo-output.txt) і [docs/lab05/partial-output.txt](docs/lab05/partial-output.txt).
 
-* `bash scripts/demo-lab04.sh` ([скрипт](scripts/demo-lab04.sh)) проходить усі сценарії заняття. Справжній вивід — у [docs/lab04/demo-output.txt](docs/lab04/demo-output.txt).
-* [TalentProfiles.WebApi.http](src/TalentProfiles.WebApi/TalentProfiles.WebApi.http) — ті самі запити для REST Client у VS Code / Visual Studio / Rider.
+### 1.5. Тести
+
+```bash
+dotnet test     # 210 тестів: 35 (Лаб. 02) + 60 (Лаб. 03) + 93 (Лаб. 04) + 22 (платформа Лаб. 05); потрібен Docker (Testcontainers)
+```
 
 ---
 
-## 2. Схема шарів
-
-**Правило залежностей:** залежності спрямовані лише всередину. Domain не знає ні про що. Application знає лише про Domain. Infrastructure **реалізує** інтерфейси, оголошені в Domain та Application. WebApi посилається на Infrastructure лише заради `AddInfrastructure()` під час старту.
+## 2. Архітектура платформи
 
 ```mermaid
 flowchart TB
-    WebApi["<b>TalentProfiles.WebApi</b> — Presentation<br/>контролери, DI, ProblemDetails, Swagger"]
-    Infra["<b>TalentProfiles.Infrastructure</b> — Persistence<br/>MongoDbContext, BsonClassMap, репозиторії,<br/>читальні запити, індекси, сідінг"]
-    App["<b>TalentProfiles.Application</b> — Use Cases<br/>команди й запити MediatR, валідатори,<br/>pipeline behaviors, DTO, IResumeQueries"]
-    Domain["<b>TalentProfiles.Domain</b> — Core<br/>Resume, InterviewNote, Value Objects,<br/>DomainException, IResumeRepository"]
-
-    WebApi -->|"ISender.Send(команда/запит)"| App
-    WebApi -.->|"лише AddInfrastructure() на старті"| Infra
-    Infra -.->|"реалізує IResumeQueries, IInterviewNoteQueries"| App
-    Infra -.->|"реалізує IResumeRepository, IInterviewNoteRepository"| Domain
-    App --> Domain
+    client([Клієнт]) -->|http://localhost:5000| gw["gateway<br/>YARP · генерує X-Correlation-Id"]
+    gw -->|/api/aggregator/**| agg["aggregator<br/>Task.WhenAll"]
+    gw -->|/api/candidates/**, /api/applications/**,<br/>/api/hiring/vacancies/**| hiring
+    gw -->|/api/vacancies/**, /api/companies/**, /api/skills/**| catalog
+    gw -->|/api/resumes/**, /api/interview-notes/**| talent
+    agg -.->|HiringClient| hiring
+    agg -.->|CatalogClient| catalog
+    agg -.->|TalentProfilesClient| talent
+    hiring["recruitment-api<br/>Лаб. 02 · Hiring<br/>ADO.NET + Dapper"] --> hdb[(SQL Server<br/>HiringDb)]
+    catalog["vacancy-catalog-api<br/>Лаб. 03 · Vacancy Catalog<br/>EF Core"] --> cdb[(SQL Server<br/>VacancyCatalogDb)]
+    talent["talent-profiles-api<br/>Лаб. 04 · Talent Profiles<br/>Clean Architecture + CQRS"] --> mdb[(MongoDB<br/>talent_profiles)]
+    subgraph observability [Aspire Dashboard]
+      otlp[Traces · Structured logs · Metrics]
+    end
+    gw & agg & hiring & catalog & talent -. OTLP .-> otlp
 ```
 
-Шлях одного запиту:
+Методичка називає сервіси orders/catalog/reviews. У темі «Recruitment» їм відповідають такі сервіси:
 
-```text
-HTTP → ResumesController ──ISender.Send──► LoggingBehavior → UnhandledExceptionBehavior → ValidationBehavior → PerformanceBehavior
-                                                                                         │ (некоректно → 400, далі не йде)
-                                                                                         ▼
-                              Command handler ──► IResumeRepository (Domain)  ──► ResumeRepository (Infrastructure) ──► MongoDB
-                              Query handler   ──► IResumeQueries (Application) ──► ResumeQueries (проєкції, aggregation)  ──► MongoDB
-```
-
-| Проєкт | Посилається на | NuGet |
-|---|---|---|
-| `TalentProfiles.Domain` | — | `MongoDB.Bson` (лише тип `ObjectId`) |
-| `TalentProfiles.Application` | Domain | `MediatR`, `FluentValidation`, `FluentValidation.DependencyInjectionExtensions`, `AutoMapper` |
-| `TalentProfiles.Infrastructure` | Application, Domain | `MongoDB.Driver`, `MongoDB.Bson`, `Microsoft.Extensions.Options.ConfigurationExtensions` |
-| `TalentProfiles.WebApi` | Application, Infrastructure, ServiceDefaults | `Swashbuckle.AspNetCore`, `Serilog.AspNetCore`, `AspNetCore.HealthChecks.MongoDb` |
-
-Ці правила перевіряють тести на скомпільованих збірках ([ArchitectureTests.cs](tests/TalentProfiles.Tests/Unit/ArchitectureTests.cs)): Domain не посилається на жоден шар і з MongoDB знає лише `MongoDB.Bson`; Application — лише на Domain і не бачить `MongoDB.Driver`; контролери не залежать від репозиторіїв і MongoDB.
-
----
-
-## 3. Частина 1. Структура рішення й пакети
-
-```text
-src/
-├── TalentProfiles.Domain/
-│   ├── Common/          BaseEntity (Id: ObjectId, CreatedAt, UpdatedAt, Version), ValueObject, Guard
-│   ├── Entities/        Resume, InterviewNote
-│   ├── ValueObjects/    Email, Interviewer, Skill, ContactInfo, InterviewScores, Comment
-│   ├── Enums/           CandidateSource, SkillLevel, InterviewStage, Recommendation
-│   ├── Exceptions/      DomainException, ConflictException
-│   └── Interfaces/      IResumeRepository, IInterviewNoteRepository
-├── TalentProfiles.Application/
-│   ├── Common/
-│   │   ├── Behaviors/   LoggingBehavior, UnhandledExceptionBehavior, ValidationBehavior, PerformanceBehavior
-│   │   ├── Interfaces/  IResumeQueries, IInterviewNoteQueries
-│   │   ├── Messaging/   ICommand, ICommand<T>, IQuery<T>, IContainsPersonalData
-│   │   ├── Models/      PagedResult<T>, CursorPage<T>
-│   │   ├── Mappings/    MappingProfile (AutoMapper), AdditionalDataConverter
-│   │   ├── Validation/  MustBeObjectId, MustBeValidVersion
-│   │   └── Exceptions/  NotFoundException, ExceptionLogging
-│   ├── Resumes/         Commands/{Create,Update,Delete}Resume, {Add,Remove}ResumeSkill;
-│   │                    Queries/GetResumeById, GetResumesList, GetTopSkills; DTO і вхідні моделі
-│   ├── InterviewNotes/  Commands/{Create,Update,Delete}InterviewNote, AddInterviewComment;
-│   │                    Queries/GetInterviewNoteById, GetInterviewNotesList, GetVacancyInterviewStats
-│   └── DependencyInjection.cs      AddApplication()
-├── TalentProfiles.Infrastructure/
-│   ├── Persistence/     MongoDbOptions, MongoDbContext, MongoMappings (BsonClassMap),
-│   │                    Serializers/ (Email, ContactInfo, InterviewScores), Repositories/, Queries/
-│   ├── Seeding/         IndexCreationService, CollectionSchemas, DataSeeding (IDataSeeder, сідери),
-│   │                    Data/resumes.json, Data/interviewNotes.json (Extended JSON з Лаб. 01)
-│   └── DependencyInjection.cs      AddInfrastructure()
-└── TalentProfiles.WebApi/
-    ├── Controllers/     ApiControllerBase (ISender, ETag), ResumesController, InterviewNotesController
-    ├── Contracts/       тіла запитів PUT/POST, ApiMappingProfile (запит → команда)
-    ├── ErrorHandling/   ProblemDetailsExceptionHandler (IExceptionHandler)
-    ├── Http/            ETags (If-Match), CorrelationIdMiddleware
-    ├── Program.cs
-    └── appsettings.json, appsettings.{Development,Staging,Production}.json
-tests/TalentProfiles.Tests/   Unit/, Integration/, Api/, Support/
-```
-
-Проєкти створено командами з методички (`dotnet new classlib` ×3, `dotnet new webapi --use-controllers`, `dotnet add ... reference`). Версії: MediatR **15.0.0**, FluentValidation **12.2.0**, AutoMapper **17.0.0**, MongoDB.Driver/Bson **3.14.1**. Окремий пакет `MediatR.Extensions.Microsoft.DependencyInjection` не потрібен: `AddMediatR()` вбудований у MediatR з версії 12.
-
-Поза новими проєктами змінено лише [AppHost.cs](src/Recruitment.AppHost/AppHost.cs) (контейнер MongoDB + `talent-profiles-api`) і `Recruitment.sln`. README Лаб. 03 перенесено в [docs/lab03-vacancy-catalog.md](docs/lab03-vacancy-catalog.md).
-
-**Контрольна точка:** рішення збирається без попереджень; `TalentProfiles.Domain.csproj` не має жодного `ProjectReference` (тест `Domain_references_no_other_layer_and_only_the_bson_types_of_mongodb`).
-
----
-
-## 4. Частина 2. Домен: сутності й Value Objects
-
-### 4.1. Сутності
-
-| Сутність | Колекція | Що моделює | Інваріанти (порушення → `DomainException`) |
+| У методичці | Тут (ім'я ресурсу = логічне ім'я для service discovery) | Лаб. | Дані |
 |---|---|---|---|
-| [Resume](src/TalentProfiles.Domain/Entities/Resume.cs) | `resumes` | кандидат (`candidateId` з HiringDb), джерело, заголовок, контакти, масив `skills`, теги | `candidateId > 0`; є ім'я; **щонайменше одна навичка**; назви навичок унікальні без урахування регістру; ≤ 50 навичок; теги в нижньому регістрі без повторів |
-| [InterviewNote](src/TalentProfiles.Domain/Entities/InterviewNote.cs) | `interviewNotes` | раунд співбесіди: посилання на заявку/вакансію (інші БД, без FK) і на резюме (`resumeId`), денормалізована `vacancyTitle`, вкладені `interviewer`, `scores`, масив `comments` | раунд 1–10; рекомендація з переліку; **StrongHire лише з total ≥ 8**; ≤ 100 коментарів |
+| `orders-api` (Замовлення) | **`recruitment-api`** — заявки кандидатів, етапи, офери, найм | 02 | SQL Server `HiringDb`, ADO.NET + Dapper |
+| `catalog-api` (Каталог) | **`vacancy-catalog-api`** — компанії, вакансії, навички | 03 | SQL Server `VacancyCatalogDb`, EF Core |
+| `reviews-api` (Відгуки) | **`talent-profiles-api`** — резюме й нотатки співбесід («відгуки» інтерв'юерів) | 04 | MongoDB `talent_profiles` |
+| «повна картка замовлення» | **картка заявки**: заявка + кандидат + актуальна вакансія + співбесіди + резюме + збіг навичок | 05 | — |
 
-Обидві сутності успадковують [BaseEntity](src/TalentProfiles.Domain/Common/BaseEntity.cs): `Id` (ObjectId, генерується в застосунку, тому відомий ще до вставки), `CreatedAt`, `UpdatedAt`, `Version` для оптимістичної конкурентності.
-
-Інкапсуляція: усі setter-и приватні. Колекції — приватні поля `_skills`, `_comments`, а назовні лише `IReadOnlyList`. Стан змінюють тільки методи `UpdateProfile`, `AddSkill`, `RemoveSkill`, `Reassess` і `AddComment`. Кожен метод **спершу перевіряє всі правила, а потім змінює стан**, тож відхилена операція не лишає агрегат напівзміненим. Таку помилку в першій версії `Reassess`/`RemoveSkill` знайшли тести; її виправлення — окремий коміт.
-
-**Гнучка схема MongoDB.** Модель описує ключові поля, а решта секцій резюме різна в кожного кандидата (`experience`, `portfolio`, `preferences`, `militaryService`…). Вони зберігаються в `BaseEntity.AdditionalData` (extra elements), тож `ReplaceOne` під час оновлення їх **не стирає**. API віддає їх у полі `additionalSections`.
-
-### 4.2. Value Objects
-
-[ValueObject](src/TalentProfiles.Domain/Common/ValueObject.cs) порівнює об'єкти за компонентами (`GetEqualityComponents`), як `SeedWork/ValueObject` в eShop. Конкретні VO незмінні, без setter-ів, з валідацією в конструкторі:
-
-| Value Object | У документі | Валідація |
-|---|---|---|
-| [Interviewer](src/TalentProfiles.Domain/ValueObjects/Interviewer.cs) — аналог `Author` з методички | `interviewer: { userId, displayName, role }` | обов'язкові userId і displayName |
-| [InterviewScores](src/TalentProfiles.Domain/ValueObjects/InterviewScores.cs) | `scores: { technical: 9, communication: 8, total: 8.5 }` | 1–10 критеріїв, кожна оцінка 0–10; `total` **обчислюється** (середнє, округлене до 0.1, як у всіх документах Лаб. 01) |
-| [Skill](src/TalentProfiles.Domain/ValueObjects/Skill.cs) | елемент `skills: [{ name, years?, level? }]` | досвід 0–60 років; рівень з переліку |
-| [ContactInfo](src/TalentProfiles.Domain/ValueObjects/ContactInfo.cs) | `contact: { phone?, city?, links: { github: … } }` | телефон 7–15 цифр; посилання — абсолютні http(s) URL |
-| [Email](src/TalentProfiles.Domain/ValueObjects/Email.cs) | рядок `candidateEmail` | формат; порівняння без урахування регістру |
-| [Comment](src/TalentProfiles.Domain/ValueObjects/Comment.cs) | елемент `comments: [{ author, text, createdAt }]` | автор і текст обов'язкові |
-
-### 4.3. Доменні інтерфейси
-
-[IResumeRepository](src/TalentProfiles.Domain/Interfaces/IResumeRepository.cs) й [IInterviewNoteRepository](src/TalentProfiles.Domain/Interfaces/IInterviewNoteRepository.cs) — сторона **запису**: `GetByIdAsync(ObjectId)`, перевірки існування під асинхронні валідатори (`ExistsForCandidateAsync`, `ExistsAsync(applicationId, round)`), `AddAsync`, `UpdateAsync` (з перевіркою `Version`), `DeleteAsync(id, expectedVersion)`. Пошук за критеріями, агрегації й текстовий пошук винесено на сторону **читання** ([IResumeQueries](src/TalentProfiles.Application/Common/Interfaces/IResumeQueries.cs) у Application, див. §5.2).
-
-**Контрольна точка:** `Note_with_round_out_of_range_throws_DomainException` і `Score_out_of_range_throws_DomainException` у [DomainTests.cs](tests/TalentProfiles.Tests/Unit/DomainTests.cs): створення з оцінкою 15 чи раундом 11 кидає `DomainException` без жодного звернення до БД. Domain навіть не має посилання на драйвер MongoDB.
+Сервіси не мають прямих залежностей один від одного. Ідентифікатори узгоджені з Лаб. 01: `VacancyId` у HiringDb збігається з Id у VacancyCatalogDb, а `applicationId` нотаток у MongoDB — з Id заявок у HiringDb. Саме тому Aggregator може поєднати дані трьох баз.
 
 ---
 
-## 5. Частина 3. CQRS з MediatR
+## 3. Частина 1. Структура рішення, залежності, пакети
 
-### 5.1. Команди й запити
+Рішення [Recruitment.sln](Recruitment.sln) вже мало AppHost і ServiceDefaults з Лаб. 02–04. Тепер у ньому також є Gateway, Aggregator і тести платформи. Попередні роботи жили в `src/`, тому структуру збережено: папка `src/` відіграє роль `Services/` з методички.
 
-Маркерні інтерфейси [ICommand, ICommand\<T\>, IQuery\<T\>](src/TalentProfiles.Application/Common/Messaging/Messaging.cs) поверх `IRequest`. Кожна операція — окремий record з окремим обробником (поруч, у тій самій папці) і валідатором:
-
-| Команда (запис) | Обробник працює через | Результат |
-|---|---|---|
-| `CreateResumeCommand` | `IResumeRepository.AddAsync` | Id (рядковий ObjectId) |
-| `UpdateResumeCommand`, `AddResumeSkillCommand`, `RemoveResumeSkillCommand` | `GetByIdAsync` → метод сутності → `UpdateAsync` | `ResumeDto` (AutoMapper) |
-| `DeleteResumeCommand` | `IInterviewNoteRepository.CountByResumeAsync` → `IResumeRepository.DeleteAsync` | — (409, якщо на резюме посилаються нотатки) |
-| `CreateInterviewNoteCommand` | `IInterviewNoteRepository.AddAsync` | Id |
-| `UpdateInterviewNoteCommand`, `AddInterviewCommentCommand` | `GetByIdAsync` → `Reassess`/`AddComment` → `UpdateAsync` | `InterviewNoteDto` |
-| `DeleteInterviewNoteCommand` | `DeleteAsync` | — |
-
-| Запит (читання) | Обробник працює через | Що робить MongoDB |
-|---|---|---|
-| `GetResumeByIdQuery`, `GetInterviewNoteByIdQuery` | `IResumeQueries` / `IInterviewNoteQueries` | `find` за `_id` |
-| `GetResumesListQuery` | `IResumeQueries.GetListAsync` | `$match` (`$text`, `$elemMatch`, source, tag, `_id < cursor`) → `$sort _id` → `$limit` → `$project` |
-| `GetInterviewNotesListQuery` | `IInterviewNoteQueries.GetListAsync` | `$match` → `$facet { items: $sort/$skip/$limit/$project, total: $count }` |
-| `GetTopSkillsQuery` | `IResumeQueries.GetTopSkillsAsync` | `$unwind skills` → `$group` → `$sort` → `$limit` |
-| `GetVacancyInterviewStatsQuery` | `IInterviewNoteQueries.GetVacancyStatsAsync` | `$group` за вакансією (аналог запиту [7] з Лаб. 01) |
-
-Усі операції асинхронні (async API драйвера).
-
-### 5.2. Сторона читання
-
-Обробники запитів не звертаються до MongoDB напряму, бо Application не залежить від Infrastructure. Вони викликають `IResumeQueries`/`IInterviewNoteQueries`, а реалізації ([ResumeQueries](src/TalentProfiles.Infrastructure/Persistence/Queries/ResumeQueries.cs), [InterviewNoteQueries](src/TalentProfiles.Infrastructure/Persistence/Queries/InterviewNoteQueries.cs)) будують aggregation pipeline з `$project` одразу у форму DTO: з бази приходять лише потрібні поля. Наприклад, замість масиву коментарів у списку повертається тільки `commentsCount: { $size: "$comments" }`. Так само в eShop оголошено `IOrderQueries`. Фільтрація, сортування й пагінація виконуються в MongoDB, не в пам'яті.
-
-### 5.3. Реєстрація MediatR
-
-[DependencyInjection.cs](src/TalentProfiles.Application/DependencyInjection.cs): `AddMediatR` з `RegisterServicesFromAssembly` (обробники знаходяться скануванням), ліцензійним ключем із `LuckyPenny:LicenseKey` і чотирма `AddOpenBehavior` у потрібному порядку (§6). Там же `AddValidatorsFromAssembly`.
-
----
-
-## 6. Частина 4. Pipeline Behaviors
-
-Порядок `AddOpenBehavior` = порядок виконання; перший — зовнішній:
-
-| # | Behavior | Що робить |
-|---|---|---|
-| 1 | [LoggingBehavior](src/TalentProfiles.Application/Common/Behaviors/LoggingBehavior.cs) | структурований лог кожного запиту (`Handling {RequestName} {@Request}`) і результату (`Handled … in N ms`). Якщо валідація відхилила запит: `rejected by validation …, handler was NOT executed: {@ValidationErrors}`. Тіла запитів з персональними даними (`IContainsPersonalData`: email, телефон) не пишуться |
-| 2 | [UnhandledExceptionBehavior](src/TalentProfiles.Application/Common/Behaviors/UnhandledExceptionBehavior.cs) | (ExceptionHandlingBehavior з методички) логує **неочікувані** винятки зі stack trace і назвою запиту; у HTTP-статус їх перетворює глобальний обробник (§9) |
-| 3 | [ValidationBehavior](src/TalentProfiles.Application/Common/Behaviors/ValidationBehavior.cs) | запускає **всі** валідатори FluentValidation (синхронні й асинхронні), збирає помилки разом і кидає `ValidationException`. **Обробник не викликається** |
-| 4 | [PerformanceBehavior](src/TalentProfiles.Application/Common/Behaviors/PerformanceBehavior.cs) | вимірює час самого обробника (тобто роботи з MongoDB); понад 500 мс — `Slow request …` (Warning) |
-
-Кожен виняток логується **один раз**: pipeline позначає записані винятки, і глобальний обробник їх не дублює.
-
-**Валідатори** — для всіх команд і запитів з параметрами (тест `Every_command_and_parameterized_query_has_a_validator`):
-
-* MongoDB-специфічні правила: `MustBeObjectId()` (`ObjectId.TryParse`) для всіх Id і курсорів; версія з If-Match ≥ 0;
-* правила по вкладених документах з точними ключами помилок: `Scores.technical`, `Contact.Links.github`, `Skills[0].Years`;
-* **асинхронні з запитом до MongoDB** (Частина 7): кандидат ще не має резюме, резюме для нотатки існує, раунд заявки ще вільний. Вони виконуються, лише коли коректні поля, від яких вони залежать.
-
-**Контрольна точка:** команда з оцінкою 15 (аналог «Rating = 10») повертає 400, а в лозі видно, що обробник не виконувався й до MongoDB не пішло жодного `insert`. Нижче — скорочений фрагмент справжнього логу; повний, разом з успішним запитом, де `insert` є, — у [docs/lab04/validation-before-handler.log.txt](docs/lab04/validation-before-handler.log.txt):
-
-```text
-[18:14:48 INF] … LoggingBehavior      Handling CreateInterviewNoteCommand {"ApplicationId": 13436, … "Scores": {"technical": 15, …}}
-[18:14:48 DBG] … MongoDB.Command      Command started find … "resumes" …            ← асинхронний валідатор: резюме існує?
-[18:14:48 DBG] … MongoDB.Command      Command started find … "interviewNotes" …     ← асинхронний валідатор: раунд вільний?
-[18:14:49 WRN] … LoggingBehavior      CreateInterviewNoteCommand rejected by validation in 106 ms, handler was NOT executed:
-                                      [{"PropertyName": "Scores.technical", "ErrorMessage": "Score 'technical' must be between 0 and 10 (actual: 15)."}]
-[18:14:49 INF] … RequestLogging       HTTP POST /api/interview-notes responded 400 in 190.2372 ms
+```
+src/
+  Recruitment.AppHost/          оркестратор (лише конфігурація, без бізнес-логіки)
+  Recruitment.ServiceDefaults/  спільні налаштування: Serilog, OpenTelemetry, CorrelationId, health checks
+  Recruitment.ApiGateway/       НОВИЙ: YARP-шлюз
+  Recruitment.Aggregator/       НОВИЙ: Aggregator Pattern (Web API з контролерами)
+  Recruitment.Api/ (+ Bll, Dal, Domain)                          Лаб. 02  → recruitment-api
+  VacancyCatalog.Api/ (+ Bll, Dal, Domain)                       Лаб. 03  → vacancy-catalog-api
+  TalentProfiles.WebApi/ (+ Application, Infrastructure, Domain) Лаб. 04  → talent-profiles-api
+tests/
+  Recruitment.Platform.Tests/   НОВИЙ: тести платформи (§10)
+  Recruitment.Tests/, VacancyCatalog.Tests/, TalentProfiles.Tests/
 ```
 
-Те саме автоматично перевіряє тест `Invalid_command_is_rejected_before_the_handler_and_the_log_says_so`: репозиторій не викликано, у лозі є «handler was NOT executed» і немає «Handled».
+**Залежності односпрямовані.** [AppHost](src/Recruitment.AppHost/Recruitment.AppHost.csproj) посилається на всі п'ять запускних проєктів (`ReferenceOutputAssembly="false"`: їх треба лише збирати й запускати, а не підключати як бібліотеки). Кожен сервіс, Gateway і Aggregator посилаються тільки на ServiceDefaults. Про AppHost жоден сервіс не знає. Адреси інших сервісів ніде не прописані: Gateway і Aggregator звертаються до них за логічними іменами (`https+http://recruitment-api`).
+
+**Пакети:**
+
+| Проєкт | Пакети |
+|---|---|
+| AppHost | `Aspire.Hosting.AppHost`, `Aspire.Hosting.Dotnet`, `Aspire.Hosting.SqlServer`, `Aspire.Hosting.MongoDB` (17.0.0) |
+| ServiceDefaults | `Serilog.AspNetCore`, `Serilog.Enrichers.Environment`, `Serilog.Enrichers.Thread`, `Serilog.Formatting.Compact`; `OpenTelemetry.Exporter.OpenTelemetryProtocol`, `.Extensions.Hosting`, `.Instrumentation.AspNetCore`, `.Instrumentation.Http`, `.Instrumentation.Runtime`, `.Instrumentation.SqlClient` (усі OpenTelemetry — 1.21.0, одна версія); з шаблону — `Microsoft.Extensions.ServiceDiscovery`, `Microsoft.Extensions.Http.Resilience` |
+| ApiGateway | `Yarp.ReverseProxy` 2.3.0, `Microsoft.Extensions.ServiceDiscovery.Yarp` 10.10.0 |
+| Aggregator | `Swashbuckle.AspNetCore` (HTTP-клієнти, resilience й service discovery приходять з ServiceDefaults) |
+| Мікросервіси Лаб. 02–04 | нових пакетів немає, лише посилання на ServiceDefaults |
+
+**MongoDB-трасування без додаткового пакета.** Методичка пропонує `MongoDB.Driver.Core.Extensions.DiagnosticSources` і `DiagnosticsActivityEventSubscriber`, але цей пакет потрібен для драйвера 2.x. Лаб. 04 використовує **MongoDB.Driver 3.14**, у якому OpenTelemetry-інструментація вбудована (ActivitySource `MongoDB.Driver`, атрибути `db.system.name`, `db.query.text`). Тож ServiceDefaults достатньо викликати `AddSource("MongoDB.Driver")`, а Infrastructure Лаб. 04 змінювати не треба. Тест [DatabaseTracingTests](tests/Recruitment.Platform.Tests/ServiceDefaults/DatabaseTracingTests.cs) перевіряє це на справжньому MongoDB (§10).
+
+**Контрольна точка:** `dotnet build Recruitment.sln` проходить без помилок і без попереджень.
 
 ---
 
-## 7. Частина 5. Інфраструктура MongoDB
+## 4. Частина 2. AppHost — оркестрація
 
-### 7.1. MongoDbContext
-
-[MongoDbContext](src/TalentProfiles.Infrastructure/Persistence/MongoDbContext.cs) — singleton. Він отримує `MongoDbOptions` через `IOptions`, створює один `MongoClient` (потокобезпечний, сам тримає пул з'єднань) і надає `IMongoCollection<Resume>`/`<InterviewNote>`. Події драйвера йдуть у `ILoggerFactory`: категорія `MongoDB.Command` у Development пише кожну команду до БД.
-
-### 7.2. BSON-серіалізація без атрибутів у домені
-
-Увесь мапінг — у [MongoMappings.cs](src/TalentProfiles.Infrastructure/Persistence/MongoMappings.cs). Реєструється один раз у `AddInfrastructure()`, до першого звернення до БД:
-
-* **конвенції** (лише для типів `TalentProfiles.*`): camelCase, enum → рядок, null-поля не пишуться, невідомі поля VO ігноруються;
-* `BsonClassMap` для `BaseEntity` (`Id` → `_id`, extra elements у приватне поле), `Resume`, `InterviewNote`. Приватні поля `_skills`, `_comments`, `_tags` стають масивами `skills`, `comments`, `tags`. Публічні read-only «вікна» (`Skills`, `Comments`) не мапляться. Агрегат відновлюється через приватний конструктор без параметрів;
-* **Value Objects створюються через конструктор** (`MapCreator`). Необов'язкові поля мають default `null`: у Лаб. 01 є навички без `years`;
-* **власні серіалізатори** для VO, чия форма в документі не збігається з властивостями: [EmailSerializer](src/TalentProfiles.Infrastructure/Persistence/Serializers/EmailSerializer.cs) (VO ↔ рядок), [ContactInfoSerializer](src/TalentProfiles.Infrastructure/Persistence/Serializers/ContactInfoSerializer.cs) (без порожніх `links: {}`), [InterviewScoresSerializer](src/TalentProfiles.Infrastructure/Persistence/Serializers/InterviewScoresSerializer.cs) (довільні критерії + `total`).
-
-Тест `Every_lab01_document_survives_a_round_trip_through_the_domain_model` проганяє **кожен** документ Лаб. 01 через доменну модель і назад. Набір полів і значення (зокрема `experience`, `to: null`, ObjectId у `latestAssessment`) зберігаються; додається лише `version`.
-
-Поля `candidateId`/`applicationId` C# пише як Int64 (у скрипті Лаб. 01 mongosh записав Int32). JSON Schema `bsonType: "number"` приймає обидва типи, а MongoDB порівнює числа незалежно від типу, тож запити й індекси працюють однаково. Поля `BaseEntity` (`_id`, `createdAt`, `updatedAt`, `version`) у записаних сервісом документах стоять першими: драйвер серіалізує базовий клас раніше за похідний.
-
-### 7.3. Репозиторії й оптимістична конкурентність
-
-[MongoRepository\<T\>](src/TalentProfiles.Infrastructure/Persistence/Repositories/MongoRepository.cs) оновлює документ так:
+[AppHost.cs](src/Recruitment.AppHost/AppHost.cs):
 
 ```csharp
-var expectedVersion = entity.Version;
-entity.BumpVersion();
-var result = await Collection.ReplaceOneAsync({ _id, version: expectedVersion }, entity);
-if (result.MatchedCount == 0) throw new ConflictException(..., "version_conflict");   // хтось змінив документ раніше
+var sqlPassword   = builder.AddParameter("sql-password", secret: true);
+var mongoPassword = builder.AddParameter("mongo-password", secret: true);
+
+var sql = builder.AddSqlServer("sql", sqlPassword).WithDataVolume();
+var hiringDb  = sql.AddDatabase("HiringDb");                 // Лаб. 02
+var catalogDb = sql.AddDatabase("VacancyCatalogDb");         // Лаб. 03
+var mongo = builder.AddMongoDB("mongo", password: mongoPassword).WithDataVolume();
+var talentProfilesDb = mongo.AddDatabase("TalentProfilesDb", databaseName: "talent_profiles"); // Лаб. 04
+
+var hiring  = builder.AddDotnetProject("recruitment-api", "../Recruitment.Api/Recruitment.Api.csproj")
+    .WithReference(hiringDb).WaitFor(hiringDb).WithHttpHealthCheck("/health") …;
+var catalog = …("vacancy-catalog-api", …).WithReference(catalogDb).WaitFor(catalogDb) …;
+var talent  = …("talent-profiles-api", …).WithReference(talentProfilesDb).WaitFor(talentProfilesDb) …;
+
+var aggregator = builder.AddDotnetProject("aggregator", "../Recruitment.Aggregator/Recruitment.Aggregator.csproj")
+    .WithReference(hiring).WithReference(catalog).WithReference(talent)
+    .WaitFor(hiring).WaitFor(catalog).WaitFor(talent) …;
+
+builder.AddDotnetProject("gateway", "../Recruitment.ApiGateway/Recruitment.ApiGateway.csproj")
+    .WithEndpoint("http", endpoint => endpoint.Port = 5000)    // фіксований порт
+    .WithExternalHttpEndpoints()
+    .WithReference(hiring).WithReference(catalog).WithReference(talent).WithReference(aggregator)
+    .WaitFor(aggregator) …;
 ```
 
-Документи, створені скриптом Лаб. 01, поля `version` не мають. Для них очікувана версія — 0, і фільтр враховує `version: { $exists: false }` (тест `Lab01_document_without_version_field_can_be_updated_and_keeps_unknown_sections`). Видалення з If-Match так само видаляє лише очікувану версію.
+* **Aspire 17:** `AddDotnetProject(name, path)` замінив `AddProject<Projects.X>()` з методички. Суть та сама.
+* **Рядки підключення.** Імена баз (`HiringDb`, `VacancyCatalogDb`, `TalentProfilesDb`) збігаються з іменами рядків підключення, які сервіси читали ще в Лаб. 02–04. Aspire передає їх як `ConnectionStrings__HiringDb` тощо, тож код сервісів не змінився. Резервні рядки для запуску без Aspire лишилися в `appsettings*.json` кожного сервісу.
+* **Ініціалізація баз** — механізмами попередніх робіт, які вмикають змінні оточення з AppHost:
+  * HiringDb — скрипти Лаб. 01;
+  * VacancyCatalogDb — міграції EF Core і сідінг;
+  * MongoDB — колекції з JSON Schema, індекси й сідінг.
 
-### 7.4. Індекси
+  Усі три механізми ідемпотентні, тому повторний запуск на наповненому томі безпечний.
+* **Тома.** `WithDataVolume()` зберігає дані між запусками. Перевірка: після видалення контейнерів і нового старту кандидат 1 мав той самий `createdAt` (`2026-11-28T21:31:44.167`), тобто дані не створювалися заново.
+* **Health checks.** `WithHttpHealthCheck("/health")` у кожного проєкту: Dashboard показує стан *Healthy*, а `WaitFor` чекає саме здорового стану.
+* **Перезапуск.** У режимі розробки Aspire не має політики автоматичного перезапуску: сервіс, що впав, запускають кнопкою в Dashboard (політики перезапуску — Лаб. 10, Kubernetes).
+* **WithReplicas.** Додаткове завдання не вмикалося свідомо. Кожен із трьох сервісів на старті мігрує й наповнює свою базу, і дві репліки робили б це одночасно. Політику балансування для кластера каталогу (`RoundRobin`) налаштовано в Gateway (§7.1).
 
-Створюються автоматично на старті ([IndexCreationService](src/TalentProfiles.Infrastructure/Seeding/IndexCreationService.cs)) з **тими самими іменами й параметрами, що й у скрипті Лаб. 01**. Тому на базі Лаб. 01 сервіс отримує від MongoDB «all indexes already exist», а не конфлікт:
-
-| Колекція | Індекс | Для чого |
-|---|---|---|
-| resumes | `ux_resumes_candidateId` `{ candidateId: 1 }` **unique** | одне резюме на кандидата |
-| resumes | `ix_resumes_skill_years` `{ skills.name: 1, skills.years: -1 }` | фільтр «навичка + досвід» (multikey) |
-| resumes | `tx_resumes_fulltext` text `{ headline ×5, summary ×1 }`, `default_language: none` | повнотекстовий пошук |
-| resumes | `ix_resumes_updatedAt` `{ updatedAt: -1 }` | стрічка нещодавно оновлених |
-| interviewNotes | `ux_notes_application_round` `{ applicationId: 1, round: 1 }` **unique** | один запис на раунд заявки |
-| interviewNotes | `ix_notes_interviewer` `{ interviewer.userId: 1, createdAt: -1 }` | складений: «мої інтерв'ю, нові спочатку» |
-| interviewNotes | `ix_notes_resume_createdAt` `{ resumeId: 1, createdAt: -1 }` (**новий**) | складений: «останні нотатки по резюме» + перевірка перед видаленням резюме |
-
-Справжній вивід `getIndexes()` — [docs/lab04/mongodb-indexes.txt](docs/lab04/mongodb-indexes.txt).
-
-**Контрольна точка:** документ у Compass має структуру Лаб. 01 (camelCase, вкладені `interviewer`, `scores`, `comments`) без внутрішніх полів .NET — [docs/lab04/mongodb-documents.txt](docs/lab04/mongodb-documents.txt) (запит на `_t`/`_extraElements`/`_comments` повертає `[]`).
+**Контрольна точка:** після `dotnet run --project src/Recruitment.AppHost` у Dashboard усі ресурси мають стан *Running* / *Healthy*: контейнери `sql` і `mongo`, три бази, три сервіси, `aggregator` і `gateway`.
 
 ---
 
-## 8. Частина 6. Web API, AutoMapper, пагінація
+## 5. Частина 3. Інтеграція наявних мікросервісів
 
-### 8.1. Ендпоінти
+**У коді сервісів Лаб. 02–04 змінено лише `Program.cs` і конфігурацію логування.** Шари BLL/DAL/Domain/Application/Infrastructure не змінено (`git diff --stat main..lab-05`):
 
-Контролери ([ResumesController](src/TalentProfiles.WebApi/Controllers/ResumesController.cs), [InterviewNotesController](src/TalentProfiles.WebApi/Controllers/InterviewNotesController.cs)) успадковують [ApiControllerBase](src/TalentProfiles.WebApi/Controllers/ApiControllerBase.cs) з `ISender` і лише передають команди/запити в MediatR:
+```
+ src/Recruitment.Api/Program.cs                              |  7 ++--
+ src/Recruitment.Api/appsettings.json, appsettings.Development.json
+ src/Recruitment.Api/Infrastructure/CorrelationIdMiddleware.cs          (видалено)
+ src/VacancyCatalog.Api/Program.cs                           | 20 +++--------
+ src/VacancyCatalog.Api/appsettings.json
+ src/VacancyCatalog.Api/Infrastructure/CorrelationIdMiddleware.cs       (видалено)
+ src/TalentProfiles.WebApi/Program.cs                        | 19 +++-------
+ src/TalentProfiles.WebApi/appsettings.json
+ src/TalentProfiles.WebApi/Http/CorrelationIdMiddleware.cs              (видалено)
+ 10 files changed, 38 insertions(+), 203 deletions(-)
+```
 
-| Метод і шлях | Операція | Коди |
-|---|---|---|
-| `GET /api/resumes?skill=&minYears=&search=&source=&tag=&after=&limit=` | список, курсорна пагінація | 200, 400 |
-| `GET /api/resumes/{id}` | резюме (ETag = версія) | 200, 400, 404 |
-| `GET /api/resumes/stats/top-skills?limit=` | топ навичок | 200 |
-| `POST /api/resumes` | створити | 201 + Location, 400, 409 |
-| `PUT /api/resumes/{id}` + `If-Match` | оновити «шапку» | 200 + ETag, 400, 404, 409 |
-| `POST /api/resumes/{id}/skills` + `If-Match` | додати навичку | 200, 400, 404, 409 |
-| `DELETE /api/resumes/{id}/skills/{skillName}` + `If-Match` | прибрати навичку | 200, 400, 404, 409 |
-| `DELETE /api/resumes/{id}` + `If-Match` | видалити (409, якщо є нотатки) | 204, 400, 404, 409 |
-| `GET /api/interview-notes?resumeId=&applicationId=&vacancyId=&interviewerId=&recommendation=&page=&pageSize=` | список з totalCount | 200, 400 |
-| `GET /api/interview-notes/{id}` | нотатка (ETag) | 200, 400, 404 |
-| `GET /api/interview-notes/stats/by-vacancy` | статистика по вакансіях | 200 |
-| `POST /api/interview-notes` | записати раунд | 201 + Location, 400, 409 |
-| `PUT /api/interview-notes/{id}` + `If-Match` | переоцінити раунд | 200 + ETag, 400, 404, 409 |
-| `POST /api/interview-notes/{id}/comments` + `If-Match` | додати коментар | 200 + ETag, 400, 404, 409 |
-| `DELETE /api/interview-notes/{id}` + `If-Match` | видалити | 204, 400, 404, 409 |
+Що саме змінилося:
 
-**ETag / If-Match** ([ETags.cs](src/TalentProfiles.WebApi/Http/ETags.cs)): GET і кожна зміна повертають `ETag: "N"`, де N — версія документа. Клієнт передає її в `If-Match`. Якщо документ уже змінили, відповідь — 409 `version_conflict`. Без If-Match діє захист від гонки всередині запиту (фільтр за `version` у репозиторії). Підтримуються `"3"`, `W/"3"` і `*`; некоректний заголовок дає 400.
+* **3.1. ServiceDefaults.** `builder.AddServiceDefaults()` і `app.MapDefaultEndpoints()` (`/health`, `/alive`) були в сервісах ще з попередніх робіт. Змінилося інше:
+  * власна конфігурація Serilog Лаб. 03–04 (`ClearProviders` + `AddSerilog` + `UseSerilogRequestLogging`) і `AddSimpleConsole` Лаб. 02 дублювали ServiceDefaults, тож їх **видалено**;
+  * три однакові локальні `CorrelationIdMiddleware` замінено **спільним** з ServiceDefaults. У `Program.cs` змінився лише `using`: рядок `app.UseMiddleware<CorrelationIdMiddleware>()` лишився тим самим, ProblemDetails так само отримують `correlationId`.
+* **3.2. Бази даних.** Рядки підключення читаються стандартно: `GetConnectionString("HiringDb")` / `("VacancyCatalogDb")` / `("TalentProfilesDb")`. Резервні рядки лишилися в `appsettings.json`.
+* **3.3. Бізнес-події** сервіси логували ще з попередніх робіт структурованими властивостями:
+  * `Application {ApplicationId}: {PreviousStatus} -> {CurrentStatus}`, `Candidate {CandidateId} created` (Лаб. 02);
+  * `Vacancy {VacancyId} published`, `Company {CompanyId} ({Slug}) created` (Лаб. 03);
+  * `Handled {RequestName} in {ElapsedMs} ms` з pipeline MediatR (Лаб. 04; персональні дані не логуються).
 
-### 8.2. AutoMapper
+  Тепер до кожного такого запису автоматично додаються ServiceName, CorrelationId, TraceId і SpanId. Власні spans через Activity API створює Aggregator (§8.2): так бізнес-операцію видно в trace, а код сервісів лишається незмінним, як вимагає контрольна точка.
+* **3.4. Ендпоінти** вже мали префікс `/api/{domain}`, коректні HTTP-методи, Swagger і ProblemDetails (400/404/409/500). Єдиний збіг імен: `/api/vacancies` є і в Hiring (локальна копія довідника), і в каталозі. Gateway розводить їх маршрутом із transform (§7.1).
+* **Конфігурація логування** ([приклад](src/VacancyCatalog.Api/appsettings.json)). У розділі `Serilog` сервісів лишилося тільки специфічне для сервісу: File sink і точкові рівні. Наприклад, `Microsoft.EntityFrameworkCore.Database.Command: Information` (SQL у Development, Лаб. 03) чи `MongoDB.Command: Debug` (Лаб. 04).
 
-* [MappingProfile](src/TalentProfiles.Application/Common/Mappings/MappingProfile.cs) (Application): сутність → DTO. `ObjectId` → string, `Email` → рядок, `InterviewScores` → словник + `totalScore`, вкладені `Interviewer`/`Comment`/`Skill`/`ContactInfo`, `Comments.Count` → `commentsCount`, extra elements → `additionalSections` (ObjectId усередині теж стає рядком).
-* [ApiMappingProfile](src/TalentProfiles.WebApi/Contracts/ApiMappingProfile.cs) (WebApi): тіло PUT/POST → команда; `Id` з маршруту й версію з If-Match контролер додає через `with { … }`.
-* Реєстрація — у [Program.cs](src/TalentProfiles.WebApi/Program.cs) з тим самим ключем Lucky Penny; `AssertConfigurationIsValid` — тест `AutoMapper_configuration_is_valid`.
-
-### 8.3. Пагінація й фільтрація
-
-* **Курсорна** (резюме): відповідь `{ items, limit, nextCursor, hasMore }`; наступна сторінка — `?after=<nextCursor>`, тобто `_id < cursor` + сортування за `_id` (ObjectId зростає з часом). Береться `limit + 1` документ, щоб знати, чи є продовження. Вартість не залежить від номера сторінки.
-* **За номером сторінки** (нотатки): `{ items, page, pageSize, totalCount, totalPages, hasNextPage }`. Сторінку й `totalCount` рахує **один** pipeline з `$facet`.
-* Фільтри — `$match` в MongoDB. `skill` + `minYears` використовують `$elemMatch`, тобто обидві умови стосуються **одного** елемента масиву (без нього кандидат із «C# 2 роки + Docker 5 років» пройшов би фільтр «C# ≥ 5»). Повнотекстовий пошук іде через text-індекс; сортування підкріплене складеними індексами.
-
-**Контрольна точка:** `POST` повертає `201` + `Location: https://localhost:7174/api/interview-notes/6b0afdf9f54c5ba3ff47254a` і тіло `{"id":"6b0afdf9f54c5ba3ff47254a"}` — рядковий ObjectId, а не сирий BSON. `/swagger` показує всі 15 операцій.
+**Контрольна точка:** diff не містить змін бізнес-логіки. Усі старі тести (35 + 60 + 93) проходять без змін.
 
 ---
 
-## 9. Частина 7. Обробка помилок і валідація
+## 6. Частина 4. ServiceDefaults
 
-Глобальний [ProblemDetailsExceptionHandler](src/TalentProfiles.WebApi/ErrorHandling/ProblemDetailsExceptionHandler.cs) (`IExceptionHandler` + `AddProblemDetails`) перетворює кожен виняток на ProblemDetails (RFC 9457) з `traceId` і `correlationId`:
+[Extensions.cs](src/Recruitment.ServiceDefaults/Extensions.cs) · [CorrelationIdMiddleware.cs](src/Recruitment.ServiceDefaults/Correlation/CorrelationIdMiddleware.cs) · [CorrelationIdHandler.cs](src/Recruitment.ServiceDefaults/Correlation/CorrelationIdHandler.cs) · [ActivityEnricher.cs](src/Recruitment.ServiceDefaults/Logging/ActivityEnricher.cs)
 
-| Виняток | HTTP | Приклад |
-|---|---|---|
-| `ValidationException` (FluentValidation) | **400**, `errors` по полях | `{"errors":{"Scores.technical":["Score 'technical' must be between 0 and 10 (actual: 15)."]}}` |
-| `DomainException` | **400** «Business rule violation.» | `StrongHire requires a total score of at least 8 (actual: 6).` |
-| `NotFoundException` | **404** | `InterviewNote '650000000000000000009999' was not found.` |
-| `ConflictException` (у т. ч. конфлікт версій) | **409** + `errorCode` | `version_conflict`, `resume_has_interview_notes` |
-| `MongoWriteException` / `MongoBulkWriteException` з **DuplicateKey** | **409** + `errorCode: duplicate_key`, `index` | `A document with the same unique key already exists (ux_notes_application_round).` |
-| інша `MongoWriteException` (напр. JSON Schema, код 121) | **400** | `MongoDB write error 121 (Uncategorized).` |
-| `MongoConnectionException`, таймаут вибору сервера | **503** + `Retry-After: 5` | `The database is temporarily unavailable.` |
-| будь-що інше | **500** | деталі лише в Development |
+```csharp
+public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
+{
+    builder.AddSerilogLogging();            // 4.1
+    builder.ConfigureOpenTelemetry();       // 4.3
+    builder.AddDefaultHealthChecks();
+    builder.Services.AddServiceDiscovery();
+    builder.Services.AddHttpContextAccessor();
+    builder.Services.AddTransient<CorrelationIdHandler>();
+    builder.Services.ConfigureHttpClientDefaults(http =>
+    {
+        http.AddStandardResilienceHandler();
+        http.AddServiceDiscovery();
+        http.AddHttpMessageHandler<CorrelationIdHandler>();   // 4.2
+    });
+    return builder;
+}
+```
 
-Для DuplicateKey у відповідь іде лише **назва індексу**: значення ключа з повідомлення MongoDB (`dup key: {…}`) можуть містити дані, яким не місце в API.
+### 6.1. Serilog — структуровані логи
 
-Обов'язковість полів перевіряє лише FluentValidation (`SuppressImplicitRequiredAttributeForNonNullableReferenceTypes`), тому всі помилки приходять разом і в одному форматі. Повідомлення валідатора англійською незалежно від мови ОС сервера.
+* Serilog — основний провайдер. Стандартні провайдери (`ClearProviders`) прибрано, щоб вивід не дублювався. Записи йдуть далі через `writeToProviders: true` у провайдер OpenTelemetry, а звідти по OTLP — у вкладку **Structured logs** Dashboard. Тому в Dashboard можна шукати за властивостями: `CorrelationId`, `ApplicationId`, `ServiceName` тощо.
+* Enrichers:
+  * `ServiceName` — ім'я ресурсу Aspire з `OTEL_SERVICE_NAME`;
+  * `Environment`;
+  * `MachineName`, `ThreadId`;
+  * `TraceId`, `SpanId` — власний [ActivityEnricher](src/Recruitment.ServiceDefaults/Logging/ActivityEnricher.cs);
+  * `CorrelationId`, `UserId`, `RequestPath` — через `LogContext` з middleware.
+* Рівні: **Debug у Development, Information у Production**. Шумна інфраструктура обмежена до Warning: `Microsoft.AspNetCore`, `Microsoft.EntityFrameworkCore`, `System.Net.Http.HttpClient`, `Polly`, `MongoDB`. Розділ `Serilog` в appsettings сервісу може перевизначити будь-який рівень і додати sinks.
+* Sinks:
+  * Console з `CompactJsonFormatter` — JSON у вкладці Console logs;
+  * File `logs/<сервіс>-YYYYMMDD.json` (тека в `.gitignore`).
 
-**Контрольна точка** (справжні відповіді — [docs/lab04/demo-output.txt](docs/lab04/demo-output.txt)):
+  Зразок справжнього запису:
 
-* повторний запис того самого раунду тієї самої заявки → **400** від асинхронного валідатора (`Round 1 of application … already has an interview note.`);
-* якщо два запити проскочать перевірку одночасно або нотатку переносять на зайнятий раунд через PUT → **409** від unique-індексу, а не 500;
-* повторне резюме того самого кандидата → **400** (`Candidate 1 already has a resume.`), за гонки — **409** від `ux_resumes_candidateId`;
-* неіснуючий Id → **404**, некоректний ObjectId → **400**.
+```json
+{"@t":"2026-11-28T21:32:07.77Z","@mt":"Request started {Method} {Path}{QueryString} from {ClientIp}","@tr":"68bab8cd7ab8a50e20f6b78afe18a5cb","@sp":"a93f2414f340e4c8",
+ "Method":"GET","Path":"/api/aggregator/applications/1/full","ClientIp":"::1","SourceContext":"Recruitment.ServiceDefaults.Correlation.CorrelationIdMiddleware",
+ "UserId":"anonymous","CorrelationId":"lab05-demo-card-1","ServiceName":"aggregator","Environment":"Development","MachineName":"DESKTOP-U3GORD0","ThreadId":19,
+ "TraceId":"68bab8cd7ab8a50e20f6b78afe18a5cb","SpanId":"a93f2414f340e4c8"}
+```
+
+### 6.2. CorrelationId
+
+Middleware працює так:
+
+1. Бере заголовок `X-Correlation-Id`. Довіряє лише безпечному значенню (`^[A-Za-z0-9._-]{1,64}$`), щоб у логи не потрапило шкідливе введення (log injection).
+2. Якщо заголовка немає або значення небезпечне, генерує **новий GUID**, записує його в `Request.Headers` (звідти його беруть YARP і `CorrelationIdHandler`) і логує цей факт для аудиту.
+3. Кладе CorrelationId у `LogContext` і в тег span-а `correlation.id`.
+4. Повертає його в заголовку відповіді. Заголовок ставиться в `OnStarting`, тож навіть після YARP, який копіює заголовки відповіді сервісу, значення одне.
+5. Логує межі запиту: `Request started …` / `Request finished … with {StatusCode} in {ElapsedMs} ms`. Health checks не логуються.
+
+`CorrelationIdHandler` додає той самий id у **кожен вихідний** HttpClient-запит, лише один раз, навіть коли resilience-handler повторює запит.
+
+**CorrelationId ≠ TraceId.** CorrelationId створює й передає сам застосунок: це бізнес-ідентифікатор звернення, його можна назвати підтримці, а клієнт може передати власний. TraceId генерує OpenTelemetry для технічного трасування.
+
+### 6.3. OpenTelemetry — розподілене трасування
+
+* Інструментація:
+  * ASP.NET Core — вхідні запити (без `/health`, `/alive`);
+  * HttpClient — вихідні виклики;
+  * **SqlClient** — і Dapper/ADO.NET (Лаб. 02), і EF Core (Лаб. 03), бо обидва працюють через Microsoft.Data.SqlClient;
+  * **MongoDB.Driver** — вбудована інструментація (§3).
+* Власні spans: `AddSource(ApplicationName)`, наприклад ActivitySource `Recruitment.Aggregator`. Власні метрики: `AddMeter(ApplicationName)`, наприклад meter `Recruitment.ApiGateway`.
+* Sampling: `ParentBased(TraceIdRatioBased)`.
+  * Development — **100 %**.
+  * Production — `Telemetry:SamplingRatio`, типово 20 %.
+
+  Рішення про вибірку приймає перший сервіс ланцюжка (Gateway), решта його успадковує, тож trace не рветься.
+* Експорт: OTLP на адресу, яку передає Aspire (`OTEL_EXPORTER_OTLP_ENDPOINT`). Експорт батчевий і не блокує запити.
+* Атрибути ресурсу:
+  * `service.name` — від Aspire;
+  * `deployment.environment.name`.
+
+  Атрибути spans Aggregator: `application.id`, `candidate.id`, `vacancy.id`, `aggregator.partial`, `aggregator.warnings`.
+
+**Контрольна точка:** пошук за одним CorrelationId знаходить логи всіх п'яти сервісів (§9.3). SQL- і MongoDB-spans підтверджує тест (§10).
 
 ---
 
-## 10. Частина 8. Сідінг, індекси, конфігурація
+## 7. Частина 5. API Gateway на YARP
 
-**Сідінг** ([DataSeeding.cs](src/TalentProfiles.Infrastructure/Seeding/DataSeeding.cs)): інтерфейс `IDataSeeder`, по реалізації на колекцію (`ResumeSeeder`, `InterviewNoteSeeder`; порядок — резюме, потім нотатки). Seed-дані — Extended JSON ([resumes.json](src/TalentProfiles.Infrastructure/Seeding/Data/resumes.json), [interviewNotes.json](src/TalentProfiles.Infrastructure/Seeding/Data/interviewNotes.json)), **експортовані `mongoexport` з бази, яку створив скрипт Лаб. 01**: ті самі документи, ObjectId і гнучка схема. Кожен документ проходить через доменну модель (BsonClassMap) і вставляється одним `InsertManyAsync`. **Ідемпотентність:** якщо колекція не порожня, сідер нічого не робить, тож повторний запуск не дублює дані (тест `Seeding_is_idempotent_and_restarting_does_not_duplicate_data`).
+[Program.cs](src/Recruitment.ApiGateway/Program.cs) · [appsettings.json](src/Recruitment.ApiGateway/appsettings.json) · [ProxyRoutingMiddleware.cs](src/Recruitment.ApiGateway/ProxyRoutingMiddleware.cs) · [GatewayTrafficMiddleware.cs](src/Recruitment.ApiGateway/GatewayTrafficMiddleware.cs) · [GatewayMetrics.cs](src/Recruitment.ApiGateway/GatewayMetrics.cs)
 
-**Колекції й індекси**: `IndexCreationService` (`IHostedService`) створює відсутні колекції з тими самими JSON Schema валідаторами, що й Лаб. 01 ([CollectionSchemas.cs](src/TalentProfiles.Infrastructure/Seeding/CollectionSchemas.cs), `validationLevel: moderate`), і всі індекси (§7.4). Hosted services стартують по черзі, тому індекси (зокрема unique) з'являються раніше за дані.
+### 7.1. Маршрути й кластери
 
-**Конфігурація** — секція `MongoDb` ([MongoDbOptions](src/TalentProfiles.Infrastructure/Persistence/MongoDbOptions.cs)), окремо для кожного середовища:
-
-| Файл | ConnectionString | DatabaseName | Seed |
+| Маршрут (RouteId) | Шлях | Кластер → адреса (логічне ім'я) | Order |
 |---|---|---|---|
-| [appsettings.json](src/TalentProfiles.WebApi/appsettings.json) | `mongodb://localhost:27017/?maxPoolSize=50&serverSelectionTimeoutMS=5000` | `talent_profiles` | false |
-| [appsettings.Development.json](src/TalentProfiles.WebApi/appsettings.Development.json) | те саме (MongoDB з docker-compose) | `talent_profiles` | true |
-| [appsettings.Staging.json](src/TalentProfiles.WebApi/appsettings.Staging.json) | `mongodb://mongo-staging:27017/?maxPoolSize=50&serverSelectionTimeoutMS=5000` | `talent_profiles_staging` | true |
-| [appsettings.Production.json](src/TalentProfiles.WebApi/appsettings.Production.json) | **порожній** — лише зі змінної `MongoDb__ConnectionString` / секретів | `talent_profiles` | false |
+| `aggregator` | `/api/aggregator/{**catch-all}` | `aggregator` → `https+http://aggregator` | 1 |
+| `hiring-vacancies` | `/api/hiring/vacancies/{**catch-all}` → transform `PathPattern: /api/vacancies/{**catch-all}` | `hiring` → `https+http://recruitment-api` | 5 |
+| `hiring-candidates`, `hiring-applications` | `/api/candidates/**`, `/api/applications/**` | `hiring` | 10 |
+| `catalog-vacancies`, `catalog-companies`, `catalog-skills` | `/api/vacancies/**`, `/api/companies/**`, `/api/skills/**` | `catalog` → `https+http://vacancy-catalog-api`, `LoadBalancingPolicy: RoundRobin` | 10 |
+| `talent-resumes`, `talent-interview-notes` | `/api/resumes/**`, `/api/interview-notes/**` | `talent` → `https+http://talent-profiles-api` | 10 |
 
-Пул з'єднань і таймаути задаються параметрами рядка підключення. Під Aspire замість `MongoDb:ConnectionString` береться `ConnectionStrings:TalentProfilesDb`, а ім'я бази — з самого URL. Порожній рядок підключення зупиняє старт одразу (`ValidateOnStart`), а не на першому запиті. **Health check** MongoDB (`AspNetCore.HealthChecks.MongoDb`, ping) входить у `/health` разом із перевірками ServiceDefaults.
+* `{**catch-all}` перехоплює всі підшляхи, зокрема сам `/api/candidates` і `/api/candidates?…`.
+* **Order:** менше число — вищий пріоритет. Специфічніші маршрути мають менші значення: `aggregator` — 1, маршрут із transform — 5, решта — 10. У прикладі методички `"Order": 1` фактично дає агрегатору *нижчий* пріоритет, ніж маршрутам без Order (типово 0).
+* `AddServiceDiscoveryDestinationResolver()` замінює `https+http://recruitment-api` на справжню адресу з `services__recruitment-api__https__0`.
+* Схема `https+http` важлива: сервіси Лаб. 02–04 мають `UseHttpsRedirection`. Через HTTP вони відповіли б 307 на свій внутрішній HTTPS-порт, і клієнт пішов би в обхід Gateway.
 
-**Контрольна точка:** `db.reviews.getIndexes()` з методички тут — `db.resumes.getIndexes()` і `db.interviewNotes.getIndexes()`. Вони показують усі створені індекси, а не лише `_id_` ([docs/lab04/mongodb-indexes.txt](docs/lab04/mongodb-indexes.txt)). Повторний запуск не дублює seed-дані.
+**Політики (5.4, додатково):**
+
+* `HttpRequest.ActivityTimeout` — 10 с для сервісів і 15 с для aggregator (типово 100 с);
+* `MaxRequestBodySize: 1048576` для маршрутів запису;
+* `Metadata: { Team, Version }` для кожного маршруту, власний middleware пише їх у лог;
+* `RoundRobin` для кластера каталогу.
+
+### 7.2. CorrelationId на вході
+
+`app.UseCorrelationId()` стоїть **до** `MapReverseProxy()`. Це той самий middleware з ServiceDefaults, у Gateway окремо нічого не реалізовано. Згенерований id записується в `Request.Headers`, а YARP копіює заголовки в проксований запит. Тест [GatewayTests](tests/Recruitment.Platform.Tests/Gateway/GatewayTests.cs) перевіряє, що сервіс отримав той самий id, який повернувся клієнту, і що значення одне.
+
+### 7.3. Логування й метрики Gateway
+
+Власний конвеєр проксі:
+
+```csharp
+app.MapReverseProxy(proxy =>
+{
+    proxy.UseSessionAffinity();
+    proxy.UseLoadBalancing();
+    proxy.UsePassiveHealthChecks();
+    proxy.UseMiddleware<ProxyRoutingMiddleware>();   // рішення про маршрутизацію + помилки сервісів
+});
+```
+
+* **Вхідний запит** — метод, шлях, CorrelationId, час, IP клієнта (`Request started …`).
+* **Рішення про маршрутизацію:** `Routing GET /api/aggregator/applications/1/full via route aggregator to cluster aggregator at https://localhost:7290/ (team platform, version v1)`.
+* **Підсумок** (`GatewayTrafficMiddleware`): `{Method} {Path} -> route {Route} (cluster {Cluster}): {StatusCode} in {ElapsedMs} ms, {ResponseBytes} bytes, client {ClientIp}`.
+  * Розмір рахує обгортка тіла відповіді, бо відповіді сервісів chunked і `Content-Length` не мають.
+  * Рівень запису: 5xx — Error, 4xx — Warning.
+* **Помилки недоступних сервісів.** `ProxyRoutingMiddleware` читає `IForwarderErrorFeature` і логує вид помилки та причину. Справжній приклад: `Upstream talent failed for GET /api/resumes: RequestTimedOut (A connection could not be established within the configured ConnectTimeout)`. Замість порожньої 502/504 клієнт отримує ProblemDetails з `correlationId` і `traceId`, без внутрішніх адрес.
+* **Метрики** (meter `Recruitment.ApiGateway`, вкладка Metrics), з тегами маршруту, кластера й статусу:
+  * `gateway.requests` — кількість; запити за секунду — швидкість зростання лічильника;
+  * `gateway.request.duration` — гістограма; звідси середній час і перцентилі;
+  * `gateway.upstream.errors` — частка помилок = errors / requests.
+
+**Контрольна точка:** `curl -i http://localhost:5000/api/applications/1` → `200`, `x-correlation-id: a6f04bad-…`. Повний вивід — у [docs/lab05/demo-output.txt](docs/lab05/demo-output.txt).
 
 ---
 
-## 11. Тести
+## 8. Частина 6. Aggregator
 
-```bash
-dotnet test tests/TalentProfiles.Tests      # потрібен запущений Docker (MongoDB 7 у Testcontainers)
+[Program.cs](src/Recruitment.Aggregator/Program.cs) · [UpstreamClients.cs](src/Recruitment.Aggregator/Clients/UpstreamClients.cs) · [RecruitmentAggregator.cs](src/Recruitment.Aggregator/Aggregation/RecruitmentAggregator.cs) · [AggregatedDtos.cs](src/Recruitment.Aggregator/Aggregation/AggregatedDtos.cs) · [AggregatorController.cs](src/Recruitment.Aggregator/Controllers/AggregatorController.cs)
+
+### 8.1. Typed HttpClients
+
+```csharp
+builder.Services.AddHttpClient<HiringClient>(c => c.BaseAddress = new("https+http://recruitment-api"));
+builder.Services.AddHttpClient<CatalogClient>(c => c.BaseAddress = new("https+http://vacancy-catalog-api"));
+builder.Services.AddHttpClient<TalentProfilesClient>(c => c.BaseAddress = new("https+http://talent-profiles-api"));
 ```
 
-**93 тести, усі проходять.** Тести Лаб. 02 (35) і Лаб. 03 (60) теж проходять: `dotnet test Recruitment.sln` → 188/188.
+* Кожен клієнт — окремий клас з типізованими методами: `GetApplicationAsync`, `GetVacancyAsync`, `GetInterviewNotesAsync` тощо.
+* Десеріалізація — System.Text.Json у власні контракти Aggregator ([UpstreamContracts.cs](src/Recruitment.Aggregator/Clients/UpstreamContracts.cs)). Посилань на проєкти сервісів немає: контрактом є JSON.
+* 404 від сервісу перетворюється на `null`.
+* Service discovery, resilience і `X-Correlation-Id` додає ServiceDefaults.
+* Resilience для Aggregator стиснуто: 1 повтор, спроба 2 с, загалом 5 с. Причина — під час перевірки з'ясувалося, що сервіс, зупинений в Aspire, не відмовляє в з'єднанні: проксі Aspire приймає його й чекає. Недоступність тому проявляється як timeout, і з типовими налаштуваннями часткова відповідь чекала б понад 8 с.
+
+### 8.2. Паралельні запити й часткові відмови
+
+**`GET /api/aggregator/applications/{id}/full`** — картка заявки:
+
+1. Заявка з `recruitment-api` обов'язкова, бо без неї агрегувати нічого. Якщо її немає — **404**. Якщо сервіс недоступний — **503** ProblemDetails.
+2. Далі **одночасно** (`Task.WhenAll`) виконуються три гілки:
+   * кандидат з `recruitment-api`;
+   * актуальна вакансія з `vacancy-catalog-api`;
+   * нотатки співбесід, а за їх `resumeId` — резюме з `talent-profiles-api`.
+3. Кожен виклик обгорнутий у `CallAsync`. Він логує `Calling {Service} for {Resource}` → `{Service} responded in {ElapsedMs} ms`, міряє час і перетворює будь-яку помилку на стан `unavailable` замість винятку. Помилкою вважаються: connection refused, timeout, 5xx, circuit open, некоректний JSON.
+4. `CancellationToken` іде в усі виклики. Якщо клієнт сам скасував запит, `OperationCanceledException` летить далі й не перетворюється на попередження (тест `Client_cancellation_…`).
+5. `Task.WaitAll` і `.Result` не використовуються.
+
+**`GET /api/aggregator/vacancies/{id}/pipeline`** — воронка вакансії. Повний fan-out на три сервіси одночасно: вакансія, заявки на неї та підсумки співбесід. Будь-який із сервісів може бути недоступним.
+
+**Власні spans:** `BuildApplicationCard` / `BuildVacancyPipeline`.
+
+* Теги: `application.id`, `candidate.id`, `vacancy.id`, `aggregator.partial`, `aggregator.warnings`.
+* Події: `source.unavailable` з назвою сервісу та причиною.
+
+### 8.3. Агреговані DTO
+
+Структура відповіді описує бізнес-сценарій рекрутера, а не копіює структури сервісів. JSON — у camelCase. `null` не серіалізується (`WhenWritingNull`): секції, яку не вдалося завантажити, у відповіді просто немає.
+
+| Секція | Звідки |
+|---|---|
+| `application` — статус, оцінка, знімки назви вакансії/компанії на момент подання, історія етапів, офер | `recruitment-api` |
+| `candidate` — контакти й очікування з HiringDb, резюме (headline, summary, навички, теги) з MongoDB | `recruitment-api` + `talent-profiles-api` |
+| `vacancy` — **актуальна** картка: компанія, відділ, зарплатна вилка, вимоги до навичок | `vacancy-catalog-api` |
+| `interviews` — раунди, середня оцінка, остання рекомендація | `talent-profiles-api` |
+| `skillMatch` — вимоги вакансії проти навичок резюме: збіг %, відсутні обов'язкові | обчислюється з даних **двох** сервісів |
+| `warnings`, `sources` — що не вдалося й чому; стан і тривалість кожного виклику | Aggregator |
+
+**Перевірка узгодженості.** Нотатки інших заявок, резюме іншого кандидата, кандидат чи вакансія з «чужим» Id відкидаються з попередженням. Перейменування вакансії після подання заявки показується як попередження. Повна відповідь — [docs/lab05/card-1.json](docs/lab05/card-1.json), скорочено:
+
+```json
+{"application":{"id":1,"status":"Hired","score":9,"vacancyTitleAtApply":"Senior .NET Developer", "history":[…], "offer":{"salary":5200.00,"currency":"USD","status":"Accepted"}},
+ "candidate":{"id":1,"fullName":"Олена Кравець","resumeId":"650000000000000000001001","skills":[{"name":"C#","years":7,"level":"Expert"}, …]},
+ "vacancy":{"id":1,"title":"Senior .NET Developer","company":"Softonix","salary":{"min":4500.00,"max":6000.00,"currency":"USD"},"requiredSkills":[…]},
+ "interviews":{"rounds":2,"averageScore":8.8,"latestRecommendation":"Hire","notes":[…]},
+ "skillMatch":{"requiredCount":7,"matchedCount":5,"matchPercent":71,"missingMandatory":["English B2+"],"missingOptional":["Менторство"]},
+ "warnings":[],
+ "sources":[{"service":"recruitment-api","resource":"application 1","status":"ok","elapsedMs":149}, … ]}
+```
+
+**Контрольна точка** (справжній вивід — [docs/lab05/partial-output.txt](docs/lab05/partial-output.txt)): `talent-profiles-api` зупинено → `GET /api/aggregator/applications/1/full` повертає **200 за 4,3 с**, а не 500:
+
+```json
+"warnings":["talent-profiles-api is unavailable: interview notes of application 1 was not loaded (timeout)."],
+"sources":[{"service":"recruitment-api","resource":"application 1","status":"ok","elapsedMs":4},
+           {"service":"recruitment-api","resource":"candidate 1","status":"ok","elapsedMs":3},
+           {"service":"vacancy-catalog-api","resource":"vacancy 1","status":"ok","elapsedMs":7},
+           {"service":"talent-profiles-api","resource":"interview notes of application 1","status":"unavailable","elapsedMs":4240,"error":"timeout"},
+           {"service":"talent-profiles-api","resource":"resume","status":"skipped","elapsedMs":0,"error":"talent-profiles-api is unavailable"}]
+```
+
+Секцій `interviews` і `skillMatch` у відповіді немає, а `application`, `candidate` і `vacancy` присутні.
+
+---
+
+## 9. Частина 7. Тестування та моніторинг
+
+### 9.1. Запуск усієї системи
+
+`dotnet run --project src/Recruitment.AppHost` → Dashboard відкривається з консолі.
+
+* Усі ресурси мають стан *Running*, проєкти — *Healthy*: їх `/health` опитує сам Aspire (`WithHttpHealthCheck`).
+* Під час старту в логах немає записів рівня Error. Є два очікувані попередження, обидва — з попередніх робіт:
+  * «You do not have a valid license key» від AutoMapper/MediatR: ключ необов'язковий ([docs/lab04-talent-profiles.md §1.4](docs/lab04-talent-profiles.md#14-ліцензійний-ключ-mediatr--automapper-необовязково));
+  * «Sensitive data logging is enabled» від EF Core у `vacancy-catalog-api`: у Development це увімкнено свідомо, щоб бачити параметри SQL (Лаб. 03).
+
+### 9.2. End-to-end через Gateway ([scripts/demo-lab05.sh](scripts/demo-lab05.sh) → [docs/lab05/demo-output.txt](docs/lab05/demo-output.txt))
+
+```
+== GET / -> 200                                     (маршрути шлюзу)
+== GET /api/candidates/1 -> 200                     recruitment-api
+== GET /api/applications?vacancyId=1 -> 200         recruitment-api
+== GET /api/hiring/vacancies/1 -> 200               recruitment-api (transform шляху)
+== GET /api/vacancies?page=1&pageSize=2 -> 200      vacancy-catalog-api
+== GET /api/companies/1 -> 200                      vacancy-catalog-api
+== GET /api/resumes?limit=1 -> 200                  talent-profiles-api
+== GET /api/interview-notes?applicationId=1 -> 200  talent-profiles-api
+== POST /api/candidates -> 201                      запис через Gateway
+== PUT /api/candidates/10002 -> 200
+== DELETE /api/candidates/10002 -> 204
+== GET /api/candidates/10002 -> 404
+== GET /api/aggregator/applications/1/full -> 200   0.036s
+== GET /api/aggregator/vacancies/1/pipeline -> 200
+== GET /api/aggregator/applications/9999/full -> 404   ProblemDetails з correlationId і traceId
+== GET https://localhost:7067/api/candidates/1 -> 200  напряму, в обхід Gateway
+```
+
+У кожній відповіді через Gateway є `X-Correlation-Id`. Якщо клієнт передав свій (`lab05-demo-card-…`), повертається саме він.
+
+### 9.3. Один запит через усі сервіси
+
+Нижче — усі записи логів картки заявки з одним CorrelationId, з File sinks п'яти сервісів ([повний витяг](docs/lab05/correlation-logs.txt)). У всіх записів **той самий TraceId** `b36ac471…`, тобто це один trace: Gateway → Aggregator → три сервіси → бази.
+
+```
+21:34:53.460 | gateway             | Request started … / Routing … via route aggregator to cluster aggregator …
+21:34:53.462 | aggregator          | Request started …
+21:34:53.464 | aggregator          | Calling recruitment-api for application 1
+21:34:53.471 | aggregator          | recruitment-api responded in 6 ms
+21:34:53.471 | aggregator          | Calling recruitment-api for candidate 1          ┐
+21:34:53.472 | aggregator          | Calling vacancy-catalog-api for vacancy 1        ├ три виклики стартують одночасно
+21:34:53.472 | aggregator          | Calling talent-profiles-api for interview notes  ┘
+21:34:53.473 | vacancy-catalog-api | Request started …  → Executed DbCommand (EF Core SQL)
+21:34:53.473 | talent-profiles-api | Request started …  → MongoDB-команди aggregate / find
+21:34:53.483 | aggregator          | Calling talent-profiles-api for resume 650000000000000000001001
+21:34:53.492 | aggregator          | Application card 1 built: 5/5 sources ok, 0 warnings
+21:34:53.493 | gateway             | GET /api/aggregator/applications/1/full -> route aggregator (cluster aggregator): 200 in 33.2 ms, 3603 bytes
+```
+
+### 9.4. Як знайти це в Dashboard
+
+* **Structured logs.** Фільтр `CorrelationId` = значення з заголовка відповіді показує записи `gateway`, `aggregator`, `recruitment-api`, `vacancy-catalog-api`, `talent-profiles-api`. У деталях запису видно властивості ServiceName, Environment, MachineName, ThreadId, TraceId, SpanId і посилання на trace.
+* **Traces.** Знайдіть trace `gateway: GET /api/aggregator/applications/{id}/full`. Ієрархія:
+  * `gateway` → `aggregator`;
+  * у `aggregator` — span `BuildApplicationCard`, під ним HTTP-виклики;
+  * у кожному сервісі — його вхідний span і spans бази даних: SQL `HiringDb` / `VacancyCatalogDb` і MongoDB `aggregate`/`find`.
+
+  Виклики `candidate`, `vacancy` і `interview notes` на часовій шкалі **перекриваються**, тобто йдуть паралельно. Під час відмови в trace видно error-spans HTTP-клієнта й подію `source.unavailable`.
+* **Metrics.** `gateway.requests`, `gateway.request.duration`, `gateway.upstream.errors`, а також стандартні `http.server.request.duration` і `http.client.request.duration`.
+
+### 9.5. Сценарії відмов
+
+| Сценарій | Результат |
+|---|---|
+| Stop `talent-profiles-api` → картка заявки | 200: `application`, `candidate`, `vacancy` є; у `warnings` — недоступність talent-profiles-api, у `sources` — `unavailable` / `skipped` ([вивід](docs/lab05/partial-output.txt)) |
+| Помилка залогована | `aggregator`: Warning `talent-profiles-api is unavailable: interview notes of application 1 failed after 4240 ms (timeout)` з винятком `TimeoutRejectedException`, плюс події Polly про кожну спробу ([витяг](docs/lab05/failure-logs.txt)) |
+| Той самий сервіс напряму через Gateway (`/api/resumes`) | 504 ProblemDetails `Upstream service is unavailable` з `correlationId`; Gateway логує Error `RequestTimedOut (A connection could not be established within the configured ConnectTimeout)` |
+| Stop `recruitment-api` → картка заявки | 503 ProblemDetails: без заявки картку не побудувати (тест `Missing_application_returns_null_and_unavailable_hiring_throws`) |
+| Start сервісу знову | відповідь знову повна: `warnings: []`, усі `sources` у стані `ok` |
+
+### 9.6. Gateway проти прямого виклику
+
+Прямий виклик `https://localhost:7067/api/candidates/1` повертає ті самі дані. Але `X-Correlation-Id` тоді генерує вже сам сервіс, і в логах немає записів `gateway` про маршрут, тривалість, розмір і IP клієнта. Тобто Gateway не просто проксує: він додає наскрізну кореляцію, логування трафіку, метрики й ProblemDetails для недоступних сервісів.
+
+---
+
+## 10. Автоматичні тести
+
+[tests/Recruitment.Platform.Tests](tests/Recruitment.Platform.Tests) містить 22 тести. Тести Лаб. 02–04 (188) проходять без змін.
 
 | Набір | Що перевіряє |
 |---|---|
-| Unit — домен | інваріанти без БД: раунд/оцінка поза діапазоном, StrongHire < 8, дублі навичок, остання навичка, **відхилена операція не змінює стан**, рівність Value Objects за значенням |
-| Unit — валідація | ключі помилок `Scores.technical`, `Contact.Links.github`; усі помилки разом; асинхронні правила (моки репозиторіїв), які не ходять у БД для явно некоректних полів; ObjectId; відсутні колекції → 400, а не 500 |
-| Unit — pipeline | справжній `AddApplication()` з моками: невалідна команда не доходить до обробника, і це видно в лозі; порядок behaviors; персональні дані не логуються; 409 до збереження при застарілому If-Match; неочікуваний виняток логується з назвою запиту |
-| Unit — мапінг | AutoMapper валідний; BSON-форма документів (camelCase, без `_t`, null-полів і порожніх масивів); **кожен документ Лаб. 01 без втрат проходить через доменну модель** |
-| Unit — архітектура | Domain → нічого (з MongoDB лише Bson); Application → лише Domain, без MongoDB.Driver і ASP.NET; контролери без репозиторіїв і MongoDB; 15 запитів, кожен — ICommand/IQuery з одним обробником і валідатором |
-| Інтеграційні (MongoDB у Docker) | індекси й JSON Schema валідатори; ідемпотентний сідінг; **конфлікт двох одночасних оновлень**; документ Лаб. 01 без `version` оновлюється й не губить невідомі секції; unique-індекси → DuplicateKey; JSON Schema Лаб. 01 відхиляє документ (121); курсор без дублів і пропусків; `$elemMatch`; text-індекс; `$facet`; агрегації збігаються з запитами Лаб. 01; **сервіс стартує на базі, створеній справжнім скриптом Лаб. 01** |
-| API (`WebApplicationFactory`) | 201 + Location з ObjectId; 400 з помилками по полях; 400/409 на дублікати; ETag → If-Match → 409; 400 правило домену; 404 vs 400; 204; пагінація; enum рядками; Swagger + `/health`; **MongoDB недоступна → 503 + Retry-After** |
+| [CorrelationIdTests](tests/Recruitment.Platform.Tests/ServiceDefaults/CorrelationIdTests.cs) | новий GUID, коли заголовка немає (видно і в `Request.Headers`, і у відповіді); безпечне значення клієнта зберігається; небезпечне (`<script>`, задовге) замінюється; handler додає id у вихідний запит лише раз, навіть під час повтору |
+| [DatabaseTracingTests](tests/Recruitment.Platform.Tests/ServiceDefaults/DatabaseTracingTests.cs) | справжні SQL Server і MongoDB (Testcontainers) + `AddServiceDefaults()` + in-memory exporter: `SELECT` і `insert` стають spans (SqlClient і `MongoDB.Driver`) |
+| [RecruitmentAggregatorTests](tests/Recruitment.Platform.Tests/Aggregator/RecruitmentAggregatorTests.cs) | повна картка з трьох сервісів і збіг навичок; **часткова картка** при недоступному talent-profiles-api; **паралельність** — «бар'єр»: каталог і talent відповідають лише тоді, коли інший уже отримав запит, тож послідовні виклики не пройшли б; 404 і 503; відкидання чужих даних; скасування клієнтом; воронка при недоступному каталозі |
+| [GatewayTests](tests/Recruitment.Platform.Tests/Gateway/GatewayTests.cs) | справжній Gateway (його `appsettings.json`) з підставним forwarder-ом: 7 маршрутів резолвлять логічні імена в потрібні хости, зокрема transform шляху; той самий `X-Correlation-Id` у сервісу й у клієнта (одне значення); недоступний сервіс → 502 ProblemDetails з correlationId; невідомий шлях → 404 без звернення до сервісів |
+
+```
+Passed!  - Failed: 0, Passed: 35, Total: 35 - Recruitment.Tests.dll
+Passed!  - Failed: 0, Passed: 22, Total: 22 - Recruitment.Platform.Tests.dll
+Passed!  - Failed: 0, Passed: 93, Total: 93 - TalentProfiles.Tests.dll
+Passed!  - Failed: 0, Passed: 60, Total: 60 - VacancyCatalog.Tests.dll
+```
 
 ---
 
-## 12. Що здається
+## 11. Що здається
 
 | Вимога | Де |
 |---|---|
-| Git-репозиторій з чотирма проєктами; README зі схемою шарів та інструкцією запуску | https://github.com/NatalieShostak6/Recruitment2, гілка `lab-04`; §1, §2 |
-| Swagger | [docs/lab04/swagger.json](docs/lab04/swagger.json) — документ OpenAPI, який віддає `/swagger/v1/swagger.json`: 15 операцій у групах `Resumes` / `InterviewNotes` (перелік — §8.1); інтерактивно — `https://localhost:7174/swagger` після запуску |
-| Документ у MongoDB | [docs/lab04/mongodb-documents.txt](docs/lab04/mongodb-documents.txt) — справжній вивід `mongosh`: документи `interviewNotes` і `resumes` у структурі Лаб. 01, без внутрішніх полів .NET |
-| Результат `getIndexes()` | [docs/lab04/mongodb-indexes.txt](docs/lab04/mongodb-indexes.txt) — справжній вивід `db.resumes.getIndexes()` і `db.interviewNotes.getIndexes()` для бази, яку сервіс створив сам |
-| Демонстрація: помилка валідації до обробника (за логами) | `bash scripts/demo-lab04.sh` і консоль API; приклад логу — [docs/lab04/validation-before-handler.log.txt](docs/lab04/validation-before-handler.log.txt) |
-| Демонстрація: конфлікт версій або дублікат (409) | той самий скрипт: PUT з застарілим If-Match → 409 `version_conflict`; перенесення нотатки на зайнятий раунд → 409 `duplicate_key` ([вивід](docs/lab04/demo-output.txt)) |
+| Git-репозиторій з AppHost, ServiceDefaults, Gateway, Aggregator і трьома сервісами; README з інструкцією запуску | https://github.com/NatalieShostak6/Recruitment2, гілка `lab-05`; §1 |
+| Усі ресурси запущені й працюють | [docs/lab05/demo-output.txt](docs/lab05/demo-output.txt): кожен сервіс і Aggregator відповідають через Gateway (§9.1–9.2) |
+| Trace агрегувального запиту | [docs/lab05/correlation-logs.txt](docs/lab05/correlation-logs.txt): один TraceId у записах Gateway, Aggregator і трьох сервісів, з паралельними викликами (§9.3); spans SQL Server і MongoDB підтверджує тест `DatabaseTracingTests` (§10) |
+| Логи, відфільтровані за одним CorrelationId | [docs/lab05/correlation-logs.txt](docs/lab05/correlation-logs.txt): усі записи п'яти сервісів з одним CorrelationId (§9.3) |
+| Демонстрація: часткова відповідь Aggregator при зупиненому сервісі | Stop `talent-profiles-api` → `bash scripts/demo-lab05.sh partial` ([приклад виводу](docs/lab05/partial-output.txt), [логи](docs/lab05/failure-logs.txt)) |
 
 ---
 
-## 13. Робота з Git
+## 12. Робота з Git
 
-* `main` — стабільна гілка; Лаб. 02 і Лаб. 03 уже злиті в неї (PR #1 і #2).
-* `lab-04` відгалужена від **актуального `main`** (після злиття Лаб. 03), тож діапазон `main..lab-04` містить лише коміти Лаб. 04. Система перевірки бере саме його. Pull Request `lab-04 → main` відкривається **після** здачі.
-* Кожна частина роботи — окрема feature-гілка, злита в `lab-04` через `merge --no-ff`, тож в історії видно етапи:
-  `feature/clean-arch-setup` (Ч. 1) → `feature/talent-domain` (Ч. 2) → `feature/cqrs-application` (Ч. 3–4) → `feature/mongo-infrastructure` (Ч. 5, 8) → `feature/talent-webapi` (Ч. 6–7, Aspire) → `feature/talent-tests` (тести + виправлення знайдених ними помилок) → `feature/lab04-docs`.
+* `main` — стабільна гілка. Лаб. 02, 03 і 04 уже злиті в неї (PR #1–#3).
+* `lab-05` відгалужена від **актуального `main`** (після злиття Лаб. 04). Тому діапазон `main..lab-05` містить лише коміти Лаб. 05, і система перевірки бере саме його. Pull Request `lab-05 → main` відкривається **після** здачі.
+* Кожна частина роботи — окрема feature-гілка, злита в `lab-05` через `merge --no-ff`:
+  1. `feature/lab05-service-defaults` (Ч. 3–4);
+  2. `feature/lab05-gateway` (Ч. 5);
+  3. `feature/lab05-aggregator` (Ч. 6);
+  4. `feature/lab05-apphost` (Ч. 1–2, налаштування таймаутів за результатами запуску);
+  5. `feature/lab05-tests` (Ч. 7, автотести);
+  6. `feature/lab05-docs`.
 
 ---
 
-## 14. Відповідність критеріям приймання
+## 13. Відповідність критеріям приймання
 
-| Критерій | Де / як перевірити |
+| Критерій | Де виконано |
 |---|---|
-| Clean Architecture з 4 шарами й коректними залежностями; Domain не посилається на жоден шар | §2, §3; [ArchitectureTests.cs](tests/TalentProfiles.Tests/Unit/ArchitectureTests.cs) |
-| Доменні сутності з Value Objects і правильною інкапсуляцією для MongoDB | §4; [DomainTests.cs](tests/TalentProfiles.Tests/Unit/DomainTests.cs) |
-| CQRS через MediatR: окремі обробники; жоден контролер чи обробник не звертається до IMongoCollection | §5; тести `Every_request_is_a_command_or_a_query_with_exactly_one_handler`, `Controllers_talk_only_to_MediatR_never_to_MongoDB_or_repositories`, `Application_depends_only_on_Domain` |
-| Pipeline Behaviors для валідації та cross-cutting concerns | §6; [PipelineTests.cs](tests/TalentProfiles.Tests/Unit/PipelineTests.cs) |
-| Правильна BSON-серіалізація (BsonClassMap) та індексація | §7; [MappingTests.cs](tests/TalentProfiles.Tests/Unit/MappingTests.cs), `Startup_creates_lab01_indexes_and_json_schema_validators` |
-| API-контролери з AutoMapper і правильними HTTP-кодами | §8; [ApiTests.cs](tests/TalentProfiles.Tests/Api/ApiTests.cs) |
-| Централізована обробка помилок з підтримкою MongoDB-винятків | §9; тести `Moving_a_note_to_a_taken_round_returns_409_from_the_unique_index`, `Database_outage_returns_503_problem_details` |
-| FluentValidation у pipeline MediatR, включно з MongoDB-специфічними правилами | §6; [ValidationTests.cs](tests/TalentProfiles.Tests/Unit/ValidationTests.cs) (ObjectId, асинхронні правила) |
-| Swagger-документація | `/swagger`; XML-коментарі контролерів і команд; тест `Swagger_describes_all_endpoints_and_health_includes_mongodb` |
-| Сідінг і автоматичне створення індексів | §10; [MongoIntegrationTests.cs](tests/TalentProfiles.Tests/Integration/MongoIntegrationTests.cs), [Lab01CompatibilityTests.cs](tests/TalentProfiles.Tests/Integration/Lab01CompatibilityTests.cs) |
-
-**Самоперевірка з методички:**
-
-* `TalentProfiles.Domain` не має посилань на інші проєкти ✔
-* жоден контролер чи обробник не звертається до IMongoCollection ✔
-* команда з оцінкою поза діапазоном повертає 400 ще до обробника, і в лозі LoggingBehavior обробник не з'являється ✔
-* `db.interviewNotes.find()` показує документи без внутрішніх полів .NET; `getIndexes()` показує створені індекси ✔
-* повторний запис того самого раунду / повторне резюме того самого кандидата відхиляються; повторний запуск не дублює seed-дані ✔
+| Структура Aspire solution: AppHost, ServiceDefaults, Gateway, Aggregator, три мікросервіси | §3, [Recruitment.sln](Recruitment.sln) |
+| AppHost запускає всі компоненти, включно з контейнерами SQL Server і MongoDB | [AppHost.cs](src/Recruitment.AppHost/AppHost.cs), §4 |
+| ServiceDefaults — однакове структуроване логування Serilog для всіх сервісів | [Extensions.cs](src/Recruitment.ServiceDefaults/Extensions.cs) `AddSerilogLogging`, §6.1 |
+| OpenTelemetry: вхідні запити, вихідні HTTP-виклики, операції з БД (SQL і MongoDB) | `ConfigureOpenTelemetry`, §6.3; тест `DatabaseTracingTests` |
+| Gateway маршрутизує через YARP із service discovery | [appsettings.json](src/Recruitment.ApiGateway/appsettings.json), `AddServiceDiscoveryDestinationResolver`, §7.1; `GatewayTests` |
+| CorrelationId генерується в Gateway і передається через усі сервіси | §6.2, §7.2, §9.3 |
+| Наявні мікросервіси інтегровані з мінімальними змінами | §5: лише `Program.cs` і конфігурація логування |
+| Aggregator: паралельні запити через Task.WhenAll і часткові відмови | [RecruitmentAggregator.cs](src/Recruitment.Aggregator/Aggregation/RecruitmentAggregator.cs), §8.2, §9.5 |
+| Dashboard показує логи, трасування й метрики всіх компонентів | §9.4 |
+| Повний шлях Gateway → Aggregator → мікросервіси → БД в одному trace | §9.3 (один TraceId у п'яти сервісах), §9.4 |
+| Структуровані логи: ServiceName, CorrelationId, Environment, MachineName, TraceId, SpanId | §6.1 (справжній запис) |
+| Gateway логує рішення про маршрутизацію, тривалість і помилки | [ProxyRoutingMiddleware.cs](src/Recruitment.ApiGateway/ProxyRoutingMiddleware.cs), [GatewayTrafficMiddleware.cs](src/Recruitment.ApiGateway/GatewayTrafficMiddleware.cs), §7.3 |
+| Typed HttpClients в Aggregator працюють через service discovery і передають CorrelationId | [UpstreamClients.cs](src/Recruitment.Aggregator/Clients/UpstreamClients.cs), §8.1; §9.3 |
 
 ---
 
-## 15. Відповіді на контрольні питання
+## 14. Відповіді на контрольні питання
 
-**Сформулюйте правило залежностей Clean Architecture. Чим вона відрізняється від тришарової архітектури Лаб. 02–03?** Залежності в коді спрямовані лише всередину: зовнішній шар може знати про внутрішній, але не навпаки. У тришаровій архітектурі BLL залежить від DAL (Лаб. 03: `VacancyCatalog.Bll → VacancyCatalog.Dal → EF Core`), тож бізнес-логіка тягне за собою технологію зберігання. У Clean Architecture залежність інвертована. Інтерфейс репозиторію оголошено в Domain, а Infrastructure його реалізує й посилається на Domain. У центрі домен, що не знає ні про БД, ні про HTTP.
+**1. Роль AppHost і ServiceDefaults. Чому AppHost без бізнес-логіки?**
 
-**Чому Domain не повинен мати зовнішніх залежностей, навіть від MongoDB.Driver?** Бізнес-правила (раунд 1–10, StrongHire ≥ 8, одна навичка мінімум) не мають змінюватися через зміну БД, драйвера чи фреймворку. Чистий домен тестується без бази (тести домену працюють за мілісекунди) і не може випадково виконати запит. Його можна перенести на інше сховище без переписування правил. Єдиний компроміс — тип `ObjectId` з `MongoDB.Bson`, і це лише тип ідентифікатора без доступу до даних.
+* AppHost описує, *що* запустити й як ресурси пов'язані між собою: контейнери, бази, проєкти, посилання, порядок. Він керує життєвим циклом цих ресурсів під час розробки і генерує їм конфігурацію: рядки підключення, адреси сервісів, OTLP-endpoint.
+* ServiceDefaults — бібліотека, яку підключає кожен сервіс. Вона дає однакові наскрізні можливості: логування, трасування, health checks, service discovery, resilience, CorrelationId.
+* AppHost — інструмент розробки й опис топології, у production його немає. Бізнес-логіка в ньому не виконалася б у розгорнутій системі й зв'язала б оркестрацію з доменом.
 
-**Чому обробник запиту звертається до IReviewQueries (тут IResumeQueries), а не до IMongoCollection?** Інакше Application залежав би від Infrastructure, і правило залежностей порушилося б. Через інтерфейс обробник лишається тестованим (тут — з моками), а Infrastructure вільна оптимізувати читання: проєкції, `$facet`, `$elemMatch`, text-індекс. Сторона читання не мусить завантажувати агрегат і може повертати DTO одразу з бази. Так само в eShop влаштовано `IOrderQueries`.
+**2. Як працює service discovery? Чому `recruitment-api` можна використовувати як адресу?**
 
-**Чим Command відрізняється від Query? Чому різні обробники?** Команда змінює стан, проходить через доменну модель (інваріанти) і репозиторій, з контролем версій. Запит лише читає й повертає DTO в потрібній клієнтові формі, без доменних правил. Окремі обробники означають окремі моделі: запис оптимізований під цілісність, читання — під швидкість і форму відповіді. Кожен обробник малий, з однією відповідальністю, і їх можна масштабувати й кешувати незалежно.
+* `WithReference(hiring)` передає сервісу-клієнту конфігурацію `services__recruitment-api__https__0=https://localhost:7067` (і `__http__0`).
+* `AddServiceDiscovery()` у HttpClient або resolver YARP підставляє її замість хоста `recruitment-api` в URI.
+* Схема `https+http://` означає «HTTPS, якщо є, інакше HTTP».
+* В іншому середовищі (Kubernetes) те саме ім'я резолвиться через DNS або іншого провайдера, і код не змінюється.
 
-**Що таке Value Object? Чому він незмінний і порівнюється за значенням?** Це об'єкт без власної ідентичності, визначений лише своїми значеннями: `Interviewer`, `InterviewScores`, `Email`. Два `Interviewer` з тими самими userId/displayName/role — одне й те саме. Незмінність означає, що інваріанти перевіряються один раз у конструкторі й більше не можуть порушитися. Об'єкт безпечно передавати й використовувати спільно, бо ніхто не змінить його «за спиною». Для зміни створюється новий об'єкт.
+**3. Різниця між `WithReference()` і `WaitFor()`. Чому потрібні обидва?**
 
-**Чому BSON-мапінг налаштовується в Infrastructure через BsonClassMap, а не атрибутами?** Атрибути (`[BsonElement]`, `[BsonId]`) прив'язали б доменні класи до MongoDB.Bson і до деталей зберігання, і Domain почав би знати, як він лежить у базі. `BsonClassMap` описує те саме зовні: імена полів, приватні колекції, створення VO через конструктор, extra elements. Домен лишається чистим, а зміна формату зберігання не зачіпає бізнес-код.
+* `WithReference` — це *конфігурація*: рядок підключення чи адреса потрібного ресурсу.
+* `WaitFor` — це *порядок запуску*: ресурс не стартує, доки залежність не стане Running/Healthy.
+* Без `WaitFor` сервіс отримав би рядок підключення до бази, яка ще не приймає з'єднань, і впав би на міграції чи сідінгу. Без `WithReference` він би дочекався бази, але не знав би, як до неї підключитися.
 
-**Що таке Pipeline Behavior і чим він схожий на middleware? Чи важливий порядок?** Це обгортка навколо виклику обробника, через яку проходить кожна команда й кожен запит. Як і middleware в ASP.NET Core, кожен behavior отримує `next` і вирішує, що робити до і після. Відрізняється рівень: MediatR замість HTTP. Порядок важливий: Logging стоїть зовні, тому бачить і відмову валідації. Validation стоїть перед Performance, тож некоректний запит не доходить до обробника й не потрапляє в метрики БД. Performance найближчий до обробника, тому міряє саме роботу з MongoDB.
+**4. Чим CorrelationId відрізняється від TraceId? Навіщо обидва?**
 
-**Як версія документа й ETag/If-Match захищають від втрати одночасних змін?** GET повертає версію в ETag. Клієнт надсилає її в If-Match разом зі зміною, і сервер застосовує зміну лише до документа з цією версією: `ReplaceOne({ _id, version: N }, … version: N+1)`. Якщо інший клієнт устиг змінити документ, версія вже N+1, фільтр нічого не знаходить, і повертається 409 замість мовчазного перезапису чужої зміни (lost update). Клієнт перечитує документ і вирішує, що робити.
+* TraceId генерує OpenTelemetry. Він технічний, змінюється з кожним новим trace, і його може не бути, якщо trace не потрапив у вибірку.
+* CorrelationId — ідентифікатор звернення на рівні застосунку:
+  * клієнт може передати власний (номер тікета підтримки);
+  * він повертається клієнту, логується завжди, незалежно від sampling;
+  * його можна зберегти в бізнес-даних;
+  * він може об'єднати кілька trace одного звернення (повтори, асинхронні кроки).
+* TraceId потрібен для аналізу продуктивності й структури викликів, CorrelationId — для пошуку конкретного звернення.
 
-**Чим курсорна пагінація відрізняється від skip/limit і коли вона ефективніша?** `skip(N)` змушує базу пройти й відкинути N документів, тож сторінка 1000 повільніша за першу. Якщо між запитами додали документ, елементи зсуваються, і з'являються дублі або пропуски. Курсор (`_id < останній отриманий`) іде по індексу одразу до потрібного місця, тож вартість однакова для будь-якої сторінки і зсувів немає. Курсорна пагінація краща для великих наборів і нескінченних стрічок. Skip/limit зручніший, коли потрібні номери сторінок і `totalCount` (тут — список нотаток).
+**5. Як CorrelationId передається від Gateway до сервісів і далі?**
 
-**Навіщо ProductName (тут vacancyTitle, candidateFullName) денормалізовано, якщо є посилання на Каталог?** MongoDB не має JOIN між базами, а Каталог — окремий мікросервіс з окремою базою. Копія назви дозволяє показати список нотаток і порахувати статистику по вакансіях одним запитом до власної бази, без мережевого виклику й без залежності від доступності Каталогу. Ціна — копія може застаріти. Для назви вакансії в історичній нотатці це навіть правильно: нотатка фіксує, як вакансія називалася на момент співбесіди.
+1. Middleware Gateway пише його в `Request.Headers`.
+2. YARP копіює заголовки вхідного запиту в проксований.
+3. Middleware сервісу (Aggregator) бере його з заголовка.
+4. `CorrelationIdHandler` додає той самий заголовок у кожен вихідний запит typed-клієнтів.
+5. Middleware мікросервісів знову бере його з заголовка.
+
+На кожному кроці id потрапляє в `LogContext`.
+
+**6. Чому логи Serilog лише в консолі не з'являються у Structured logs?**
+
+Вкладка Structured logs отримує записи по OTLP від провайдера логування OpenTelemetry. Консоль Dashboard просто показує stdout процесу як текст. Serilog за замовчуванням замінює логування повністю, тому без `writeToProviders: true` провайдер OpenTelemetry не отримує жодного запису.
+
+**7. Що таке span і trace? Як в одному trace опиняються spans різних сервісів?**
+
+* Span — одиниця роботи з початком, тривалістю, атрибутами й статусом: вхідний HTTP-запит, виклик HttpClient, SQL-команда.
+* Trace — дерево spans з одним TraceId.
+* HttpClient-інструментація і YARP передають заголовок W3C `traceparent` (TraceId + id батьківського span-а). ASP.NET Core-інструментація сервісу продовжує trace з цього контексту, тож spans різних процесів мають спільний TraceId і правильних батьків.
+
+**8. Чому `Task.WhenAll`, а не послідовні виклики? Чому заборонені `Task.WaitAll` і `.Result`?**
+
+* Незалежні виклики паралельно займають стільки часу, скільки найповільніший з них, а не їх суму.
+* `WaitAll` і `.Result` блокують потік пулу на весь час очікування мережі. Під навантаженням це виснажує пул потоків і знижує масштабованість, а з контекстом синхронізації може спричинити deadlock.
+* `await Task.WhenAll` звільняє потік, поки триває I/O.
+
+**9. Як Aggregator має поводитися, якщо один із сервісів недоступний?**
+
+* Повертати те, що вдалося зібрати (200), і пояснювати, чого бракує: `warnings` і `sources` зі станом і причиною. Помилку треба детально залогувати.
+* Відмовляти (503) лише тоді, коли недоступні дані, без яких відповідь втрачає сенс, — тут це сама заявка.
+* Короткі таймаути потрібні, щоб «часткова» відповідь не стала «повільною».
+
+**10. Навіщо Gateway, якщо клієнт міг би звертатися до сервісів напряму?**
+
+* Одна адреса замість п'яти; внутрішня топологія схована, сервіси можна переміщати, масштабувати й перейменовувати.
+* Наскрізні задачі в одному місці: CorrelationId, логування трафіку, метрики, таймаути, ліміти розміру тіла, а надалі автентифікація й rate limiting.
+* Єдиний формат помилок для недоступних сервісів.
+
+**11. Що станеться з агрегувальним запитом, якщо Aggregator без обробки часткових відмов, а один сервіс недоступний?**
+
+`await Task.WhenAll` кине виняток першої невдалої задачі. Клієнт отримає 500, хоча дані інших двох сервісів були вже отримані. Крім того, запит чекатиме повний таймаут недоступного сервісу. Тобто відмова одного сервісу каскадно «валить» усю функцію, а Aggregator стає єдиною точкою відмови для всіх сервісів, які він опитує.
