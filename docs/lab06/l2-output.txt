@@ -1,0 +1,6 @@
+##### L2: статистика співбесід (talent-profiles-api): L1 — 30 с, L2 (Redis) — 5 хв
+== GET /api/interview-notes/stats/by-vacancy -> 200 0.026321s  [lab06-l2-1] X-Cache: interview-stats=HIT-L1
+== GET /api/interview-notes/stats/by-vacancy -> 200 0.004437s  [lab06-l2-2] X-Cache: interview-stats=HIT-L1
+... чекаємо 35 с: запис L1 прострочено, у Redis він ще є
+== GET /api/interview-notes/stats/by-vacancy -> 200 0.017772s  [lab06-l2-3] X-Cache: interview-stats=HIT-L2
+== GET /api/interview-notes/stats/by-vacancy -> 200 0.011505s  [lab06-l2-4] X-Cache: interview-stats=HIT-L1

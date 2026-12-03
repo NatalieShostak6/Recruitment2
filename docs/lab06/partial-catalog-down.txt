@@ -1,0 +1,61 @@
+##### vacancy-catalog-api ЗУПИНЕНО (процес завершено; проксі Aspire приймає з'єднання, але відповіді немає)
+Очікування: 200 з частковими даними — vacancy немає, warnings пояснює причину; deadline gRPC-виклику 3 с; часткова відповідь НЕ кешується.
+== GET /api/aggregator/applications/1/full (no-cache) -> 200 3.041556s  [lab06-partial-1] X-Cache: aggregator-card=BYPASS
+"warnings":["vacancy-catalog-api is unavailable: vacancy 1 was not loaded (timeout)."]
+  {"service":"recruitment-api","resource":"application 1","status":"ok","elapsedMs":3,"transport":"grpc"}
+  {"service":"recruitment-api","resource":"candidate 1","status":"ok","elapsedMs":2,"transport":"grpc"}
+  {"service":"vacancy-catalog-api","resource":"vacancy 1","status":"unavailable","elapsedMs":3031,"error":"timeout","transport":"grpc"}
+  {"service":"talent-profiles-api","resource":"interview notes of application 1","status":"ok","elapsedMs":1,"transport":"grpc","cache":"application-interviews=HIT-L1"}
+  {"service":"talent-profiles-api","resource":"resume 650000000000000000001001","status":"ok","elapsedMs":2,"transport":"grpc"}
+  vacancy section present: 0
+== GET /api/aggregator/applications/1/full (no-cache) -> 200 3.023011s  [lab06-partial-2] X-Cache: aggregator-card=BYPASS
+"warnings":["vacancy-catalog-api is unavailable: vacancy 1 was not loaded (timeout)."]
+  {"service":"recruitment-api","resource":"application 1","status":"ok","elapsedMs":3,"transport":"grpc"}
+  {"service":"recruitment-api","resource":"candidate 1","status":"ok","elapsedMs":2,"transport":"grpc"}
+  {"service":"vacancy-catalog-api","resource":"vacancy 1","status":"unavailable","elapsedMs":3016,"error":"timeout","transport":"grpc"}
+  {"service":"talent-profiles-api","resource":"interview notes of application 1","status":"ok","elapsedMs":1,"transport":"grpc","cache":"application-interviews=HIT-L1"}
+  {"service":"talent-profiles-api","resource":"resume 650000000000000000001001","status":"ok","elapsedMs":2,"transport":"grpc"}
+  vacancy section present: 0
+Наступний запит без no-cache — знову MISS (часткову картку не збережено в Redis):
+== GET -> 200 3.030608s  [lab06-partial-3] X-Cache: aggregator-card=MISS
+
+##### Воронка вакансії 1: каталог недоступний — заявки й статистика співбесід є, секції vacancy немає
+== GET /api/aggregator/vacancies/1/pipeline -> 200 3.023614s  [lab06-partial-pipe] X-Cache: aggregator-pipeline=MISS
+"warnings":["vacancy-catalog-api is unavailable: vacancy 1 was not loaded (timeout)."]
+
+##### Логи aggregator для [lab06-partial-1] і [lab06-partial-3]: DeadlineExceeded → попередження, часткову картку не кешовано
+19:49:06.148 aggregator          INFO Calling recruitment-api for application 1  trace=e2e17e8c
+19:49:06.151 aggregator          DEBU gRPC call hiring.HiringService/GetApplication -> OK in 3.1 ms  trace=e2e17e8c
+19:49:06.151 aggregator          INFO recruitment-api responded in 3 ms via grpc (application 1: ok, cache: n/a)  trace=e2e17e8c
+19:49:06.151 aggregator          INFO Calling recruitment-api for candidate 1  trace=e2e17e8c
+19:49:06.151 aggregator          INFO Calling vacancy-catalog-api for vacancy 1  trace=e2e17e8c
+19:49:06.151 aggregator          INFO Calling talent-profiles-api for interview notes of application 1  trace=e2e17e8c
+19:49:06.153 aggregator          DEBU gRPC call talent.TalentProfilesService/ListApplicationInterviews -> OK in 1.2 ms  trace=e2e17e8c
+19:49:06.153 aggregator          INFO talent-profiles-api responded in 1 ms via grpc (interview notes of application 1: ok, cache: application-interviews=HIT-L1)  trace=e2e17e8c
+19:49:06.153 aggregator          INFO Calling talent-profiles-api for resume 650000000000000000001001  trace=e2e17e8c
+19:49:06.154 aggregator          DEBU gRPC call hiring.HiringService/GetCandidate -> OK in 2.7 ms  trace=e2e17e8c
+19:49:06.154 aggregator          INFO recruitment-api responded in 2 ms via grpc (candidate 1: ok, cache: n/a)  trace=e2e17e8c
+19:49:06.156 aggregator          DEBU gRPC call talent.TalentProfilesService/GetResume -> OK in 2.8 ms  trace=e2e17e8c
+19:49:06.156 aggregator          INFO talent-profiles-api responded in 2 ms via grpc (resume 650000000000000000001001: ok, cache: n/a)  trace=e2e17e8c
+19:49:09.177 aggregator          INFO Call failed with gRPC error status. Status code: 'DeadlineExceeded', Message: ''.  trace=e2e17e8c
+19:49:09.179 aggregator          DEBU gRPC call catalog.CatalogService/GetVacancy -> DeadlineExceeded in 3027.4 ms  trace=e2e17e8c
+19:49:09.179 aggregator          WARN vacancy-catalog-api is unavailable: vacancy 1 failed after 3027 ms via grpc (timeout)  trace=e2e17e8c
+19:49:09.184 aggregator          INFO Application card 1 built: 4/5 sources ok, 1 warnings  trace=e2e17e8c
+19:49:12.690 aggregator          INFO Calling recruitment-api for application 1  trace=f03d6294
+19:49:12.693 aggregator          DEBU gRPC call hiring.HiringService/GetApplication -> OK in 2.8 ms  trace=f03d6294
+19:49:12.693 aggregator          INFO recruitment-api responded in 2 ms via grpc (application 1: ok, cache: n/a)  trace=f03d6294
+19:49:12.693 aggregator          INFO Calling recruitment-api for candidate 1  trace=f03d6294
+19:49:12.693 aggregator          INFO Calling vacancy-catalog-api for vacancy 1  trace=f03d6294
+19:49:12.693 aggregator          INFO Calling talent-profiles-api for interview notes of application 1  trace=f03d6294
+19:49:12.696 aggregator          DEBU gRPC call hiring.HiringService/GetCandidate -> OK in 2.7 ms  trace=f03d6294
+19:49:12.696 aggregator          DEBU gRPC call talent.TalentProfilesService/ListApplicationInterviews -> OK in 2.5 ms  trace=f03d6294
+19:49:12.696 aggregator          INFO recruitment-api responded in 2 ms via grpc (candidate 1: ok, cache: n/a)  trace=f03d6294
+19:49:12.696 aggregator          INFO talent-profiles-api responded in 2 ms via grpc (interview notes of application 1: ok, cache: application-interviews=HIT-L2)  trace=f03d6294
+19:49:12.696 aggregator          INFO Calling talent-profiles-api for resume 650000000000000000001001  trace=f03d6294
+19:49:12.699 aggregator          DEBU gRPC call talent.TalentProfilesService/GetResume -> OK in 3 ms  trace=f03d6294
+19:49:12.699 aggregator          INFO talent-profiles-api responded in 3 ms via grpc (resume 650000000000000000001001: ok, cache: n/a)  trace=f03d6294
+19:49:15.713 aggregator          INFO Call failed with gRPC error status. Status code: 'DeadlineExceeded', Message: ''.  trace=f03d6294
+19:49:15.713 aggregator          DEBU gRPC call catalog.CatalogService/GetVacancy -> DeadlineExceeded in 3020.1 ms  trace=f03d6294
+19:49:15.713 aggregator          WARN vacancy-catalog-api is unavailable: vacancy 1 failed after 3020 ms via grpc (timeout)  trace=f03d6294
+19:49:15.714 aggregator          INFO Application card 1 built: 4/5 sources ok, 1 warnings  trace=f03d6294
+19:49:15.714 aggregator          DEBU Cache miss aggregator:application:1:card (aggregator-card, http): loaded from source in 3023.7 ms, not cacheable  trace=f03d6294

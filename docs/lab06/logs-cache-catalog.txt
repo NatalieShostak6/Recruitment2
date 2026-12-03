@@ -1,0 +1,45 @@
+# Лаб. 06 — кеш vacancy-catalog-api: SQL лише при першому читанні, інвалідація при зміні
+# Логи src/VacancyCatalog.Api/logs/*.json (Serilog CompactJson), відфільтровані за X-Correlation-Id запитів
+# з docs/lab06/demo-output.txt (розділ 1). Формат: час UTC, сервіс, рівень, повідомлення, trace id.
+
+## PUT /api/vacancies/1/salary [lab06-put]: UPDATE у базі -> інвалідація ключа картки й версії списків -> pub/sub
+19:43:32.141 vacancy-catalog-api INFO Executed DbCommand (18ms) [Parameters=[@id='1'], CommandType='Text', CommandTimeout='30'] -- Eager loading: vacancy card SELECT [s0].[Id], [s0].[City], [s0].[CompanyId], [s0].[CreatedAt], [s0].[Currency], [s0].[DepartmentId], [s0].[Description], [s0].[EmploymentType], [s0].[IsDeleted], [s0].[IsOpen], [s0].[PublishedAt], [s0].[RowVersion], [s0].[SalaryMax], [s0 …
+19:43:32.499 vacancy-catalog-api INFO Executed DbCommand (12ms) [Parameters=[@p2='1', @p3='0x0000000000002712' (Nullable = false) (Size = 8), @p0='6831' (Nullable = true) (Precision = 18) (Scale = 2), @p1='2026-12-03T19:43:32.3319747Z' (Nullable = true) (Scale = 3)], CommandType='Text', CommandTimeout='30'] SET IMPLICIT_TRANSACTIONS OFF; SET NOCOUNT ON; UPDATE [Vacancies] SET [SalaryMax] = @p0, [U …
+19:43:32.546 vacancy-catalog-api INFO Cache invalidated ["catalog:vacancy:1"], reason VacancySalaryChanged  trace=5983dc04
+19:43:32.561 vacancy-catalog-api INFO Cache version catalog:vacancies:version bumped to 1a23d6ef8ced27b, reason VacancySalaryChanged  trace=5983dc04
+
+## GET /api/vacancies/1 [lab06-get-1]: L1 і L2 порожні -> SELECT із бази (Executed DbCommand) -> запис у L1 і Redis
+19:43:32.822 vacancy-catalog-api INFO Request started GET /api/vacancies/1 from ::1  trace=c55d93ac
+19:43:32.855 vacancy-catalog-api INFO Executed DbCommand (4ms) [Parameters=[@id='1'], CommandType='Text', CommandTimeout='30'] -- Eager loading: vacancy card SELECT [s0].[Id], [s0].[City], [s0].[CompanyId], [s0].[CreatedAt], [s0].[Currency], [s0].[DepartmentId], [s0].[Description], [s0].[EmploymentType], [s0].[IsDeleted], [s0].[IsOpen], [s0].[PublishedAt], [s0].[RowVersion], [s0].[SalaryMax], [s0] …
+19:43:32.875 vacancy-catalog-api DEBU Cache miss catalog:vacancy:1 (vacancy, http): loaded from source in 17.3 ms, stored 1930 bytes (L1 TTL 300 s, L2 TTL 1800 s)  trace=c55d93ac
+19:43:32.880 vacancy-catalog-api INFO Request finished GET /api/vacancies/1 with 200 in 58 ms  trace=c55d93ac
+
+## GET /api/vacancies/1 [lab06-get-2], [lab06-get-3]: з пам'яті (L1) — жодного Executed DbCommand
+19:43:33.124 vacancy-catalog-api INFO Request started GET /api/vacancies/1 from ::1  trace=43b97d20
+19:43:33.126 vacancy-catalog-api DEBU Cache hit catalog:vacancy:1 on L1 (vacancy, http): 1930 bytes, expires in 299 s  trace=43b97d20
+19:43:33.126 vacancy-catalog-api INFO Request finished GET /api/vacancies/1 with 200 in 2 ms  trace=43b97d20
+19:43:33.338 vacancy-catalog-api INFO Request started GET /api/vacancies/1 from ::1  trace=267cf808
+19:43:33.339 vacancy-catalog-api DEBU Cache hit catalog:vacancy:1 on L1 (vacancy, http): 1930 bytes, expires in 299 s  trace=267cf808
+19:43:33.340 vacancy-catalog-api INFO Request finished GET /api/vacancies/1 with 200 in 1 ms  trace=267cf808
+
+## GET /api/vacancies?page=1&pageSize=5 [lab06-list-1] -> SQL, [lab06-list-2] -> L1
+19:43:33.595 vacancy-catalog-api INFO Request started GET /api/vacancies?page=1&pageSize=5 from ::1  trace=e51d7a54
+19:43:33.698 vacancy-catalog-api INFO Executed DbCommand (4ms) [Parameters=[], CommandType='Text', CommandTimeout='30'] SELECT COUNT(*) FROM [Vacancies] AS [v] WHERE [v].[IsDeleted] = CAST(0 AS bit)  trace=e51d7a54
+19:43:33.739 vacancy-catalog-api INFO Executed DbCommand (9ms) [Parameters=[@p='5'], CommandType='Text', CommandTimeout='30'] SELECT [v0].[Id], [v0].[City], [v0].[CompanyId], [v0].[CreatedAt], [v0].[Currency], [v0].[DepartmentId], [v0].[Description], [v0].[EmploymentType], [v0].[IsDeleted], [v0].[IsOpen], [v0].[PublishedAt], [v0].[RowVersion], [v0].[SalaryMax], [v0].[SalaryMin], [v0].[SeniorityLev …
+19:43:33.742 vacancy-catalog-api DEBU Cache miss catalog:vacancies:1a23d6ef8ced27b:4381ef16ede069a5 (vacancy-list, http): loaded from source in 59.3 ms, stored 1869 bytes (L1 TTL 30 s, L2 TTL 120 s)  trace=e51d7a54
+19:43:33.756 vacancy-catalog-api INFO Request finished GET /api/vacancies with 200 in 160 ms  trace=e51d7a54
+19:43:33.945 vacancy-catalog-api INFO Request started GET /api/vacancies?page=1&pageSize=5 from ::1  trace=b00d6fbf
+19:43:33.949 vacancy-catalog-api DEBU Cache hit catalog:vacancies:1a23d6ef8ced27b:4381ef16ede069a5 on L1 (vacancy-list, http): 1869 bytes, expires in 29 s  trace=b00d6fbf
+19:43:33.949 vacancy-catalog-api INFO Request finished GET /api/vacancies with 200 in 3 ms  trace=b00d6fbf
+
+## Pub/sub: інші сервіси отримують інвалідацію каталогу (Aggregator прибирає свої агрегати)
+19:43:32.546 vacancy-catalog-api INFO Cache invalidated ["catalog:vacancy:1"], reason VacancySalaryChanged  [lab06-put]  trace=5983dc04
+19:43:32.561 vacancy-catalog-api INFO Cache version catalog:vacancies:version bumped to 1a23d6ef8ced27b, reason VacancySalaryChanged  [lab06-put]  trace=5983dc04
+19:43:32.581 aggregator          INFO Upstream change (vacancy-catalog-api: VacancySalaryChanged): dropping aggregated responses ["aggregator:vacancy:1:pipeline","aggregator:vacancy:1:version"]
+19:43:32.605 aggregator          INFO Cache invalidated ["aggregator:vacancy:1:pipeline"], reason upstream: vacancy-catalog-api: VacancySalaryChanged
+19:43:32.623 aggregator          INFO Cache version aggregator:vacancy:1:version bumped to 1a23d6ef9042606, reason upstream: vacancy-catalog-api: VacancySalaryChanged
+19:43:38.131 vacancy-catalog-api INFO Cache invalidated ["catalog:vacancy:1"], reason VacancySalaryChanged  [lab06-put-2]  trace=98252090
+19:43:38.134 aggregator          INFO Upstream change (vacancy-catalog-api: VacancySalaryChanged): dropping aggregated responses ["aggregator:vacancy:1:pipeline","aggregator:vacancy:1:version"]
+19:43:38.136 vacancy-catalog-api INFO Cache version catalog:vacancies:version bumped to 1a23d6f0e96b7f5, reason VacancySalaryChanged  [lab06-put-2]  trace=98252090
+19:43:38.136 aggregator          INFO Cache invalidated ["aggregator:vacancy:1:pipeline"], reason upstream: vacancy-catalog-api: VacancySalaryChanged
+19:43:38.143 aggregator          INFO Cache version aggregator:vacancy:1:version bumped to 1a23d6f0e9b3dfa, reason upstream: vacancy-catalog-api: VacancySalaryChanged

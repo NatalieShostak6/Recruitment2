@@ -1,0 +1,71 @@
+# Лаб. 06 — один запит картки заявки через Gateway → Aggregator → 5 gRPC-викликів трьох сервісів
+# Логи всіх сервісів (src/*/logs/*.json) за X-Correlation-Id. Однаковий trace id у всіх рядках — один розподілений
+# trace у Dashboard (Traces): span aggregator → span gRPC-клієнта (GrpcClientInterceptor) → POST /<service>/<method>
+# на сервісі → span gRPC-сервера (GrpcServerInterceptor). CorrelationId передано в метаданих gRPC (заголовок HTTP/2).
+
+## [lab06-card-3] GET /api/aggregator/applications/1/full, Cache-Control: no-cache (агрегат зібрано заново)
+19:43:36.422 gateway             INFO Request started GET /api/aggregator/applications/1/full from ::1  trace=c8675a89
+19:43:36.422 gateway             INFO Routing GET /api/aggregator/applications/1/full via route aggregator to cluster aggregator at https://localhost:7290/ (team platform, version v1)  trace=c8675a89
+19:43:36.422 gateway             INFO Proxying to https://localhost:7290/api/aggregator/applications/1/full HTTP/2 RequestVersionOrLower   trace=c8675a89
+19:43:36.424 aggregator          INFO Request started GET /api/aggregator/applications/1/full from ::1  trace=c8675a89
+19:43:36.432 aggregator          INFO Calling recruitment-api for application 1  trace=c8675a89
+19:43:36.434 recruitment-api     INFO Request started POST /hiring.HiringService/GetApplication from ::1  trace=c8675a89
+19:43:36.444 recruitment-api     INFO gRPC hiring.HiringService/GetApplication from ipv6:[::1]:60749 -> OK in 10 ms  trace=c8675a89
+19:43:36.445 recruitment-api     INFO Request finished POST /hiring.HiringService/GetApplication with 200 in 10 ms  trace=c8675a89
+19:43:36.446 aggregator          DEBU gRPC call hiring.HiringService/GetApplication -> OK in 13.5 ms  trace=c8675a89
+19:43:36.446 aggregator          INFO recruitment-api responded in 13 ms via grpc (application 1: ok, cache: n/a)  trace=c8675a89
+19:43:36.446 aggregator          INFO Calling recruitment-api for candidate 1  trace=c8675a89
+19:43:36.447 aggregator          INFO Calling vacancy-catalog-api for vacancy 1  trace=c8675a89
+19:43:36.448 aggregator          INFO Calling talent-profiles-api for interview notes of application 1  trace=c8675a89
+19:43:36.448 recruitment-api     INFO Request started POST /hiring.HiringService/GetCandidate from ::1  trace=c8675a89
+19:43:36.449 talent-profiles-api INFO Request started POST /talent.TalentProfilesService/ListApplicationInterviews from ::1  trace=c8675a89
+19:43:36.450 vacancy-catalog-api INFO Request started POST /catalog.CatalogService/GetVacancy from ::1  trace=c8675a89
+19:43:36.451 recruitment-api     INFO gRPC hiring.HiringService/GetCandidate from ipv6:[::1]:60749 -> OK in 2.7 ms  trace=c8675a89
+19:43:36.451 recruitment-api     INFO Request finished POST /hiring.HiringService/GetCandidate with 200 in 3 ms  trace=c8675a89
+19:43:36.452 vacancy-catalog-api DEBU Cache hit catalog:vacancy:1 on L1 (vacancy, grpc): 1930 bytes, expires in 296 s  trace=c8675a89
+19:43:36.452 vacancy-catalog-api INFO gRPC catalog.CatalogService/GetVacancy from ipv6:[::1]:60755 -> OK in 1.6 ms  trace=c8675a89
+19:43:36.452 talent-profiles-api DEBU Cache hit talent:application:1:interviews on L1 (application-interviews, grpc): 713 bytes, expires in 28 s  trace=c8675a89
+19:43:36.452 talent-profiles-api INFO gRPC talent.TalentProfilesService/ListApplicationInterviews from ipv6:[::1]:60756 -> OK in 2.7 ms  trace=c8675a89
+19:43:36.452 aggregator          DEBU gRPC call hiring.HiringService/GetCandidate -> OK in 5.9 ms  trace=c8675a89
+19:43:36.452 vacancy-catalog-api INFO Request finished POST /catalog.CatalogService/GetVacancy with 200 in 2 ms  trace=c8675a89
+19:43:36.453 aggregator          INFO recruitment-api responded in 6 ms via grpc (candidate 1: ok, cache: n/a)  trace=c8675a89
+19:43:36.453 talent-profiles-api INFO Request finished POST /talent.TalentProfilesService/ListApplicationInterviews with 200 in 3 ms  trace=c8675a89
+19:43:36.453 aggregator          DEBU gRPC call catalog.CatalogService/GetVacancy -> OK in 5.8 ms  trace=c8675a89
+19:43:36.453 aggregator          INFO vacancy-catalog-api responded in 6 ms via grpc (vacancy 1: ok, cache: vacancy=HIT-L1)  trace=c8675a89
+19:43:36.453 aggregator          DEBU gRPC call talent.TalentProfilesService/ListApplicationInterviews -> OK in 5.2 ms  trace=c8675a89
+19:43:36.453 aggregator          INFO talent-profiles-api responded in 5 ms via grpc (interview notes of application 1: ok, cache: application-interviews=HIT-L1)  trace=c8675a89
+19:43:36.454 aggregator          INFO Calling talent-profiles-api for resume 650000000000000000001001  trace=c8675a89
+19:43:36.455 talent-profiles-api INFO Request started POST /talent.TalentProfilesService/GetResume from ::1  trace=c8675a89
+19:43:36.456 talent-profiles-api INFO Handling GetResumeByIdQuery {"Id":"650000000000000000001001","$type":"GetResumeByIdQuery"}  trace=c8675a89
+19:43:36.458 talent-profiles-api DEBU 1 3 localhost 60508 8 16 9 Command started find talent_profiles { "find" : "resumes", "filter" : { "_id" : { "$oid" : "650000000000000000001001" } }, "limit" : 1, "$db" : "talent_profiles", "lsid" : { "id" : { "$binary" : { "base64" : "kYGN8NpRQUy+7qrTRfLWNQ==", "subType" : "04" } } } }  trace=c8675a89
+19:43:36.460 talent-profiles-api DEBU 1 3 localhost 60508 8 16 9 Command succeeded find talent_profiles 1.8103 { "cursor" : { "firstBatch" : [{ "_id" : { "$oid" : "650000000000000000001001" }, "createdAt" : { "$date" : "2026-09-10T08:00:00Z" }, "updatedAt" : { "$date" : "2026-09-18T12:30:00Z" }, "version" : 0, "experience" : [{ "company" : "Intellias", "position" : "Senior .NET Engineer", "from" : …
+19:43:36.463 talent-profiles-api INFO Handled GetResumeByIdQuery in 6 ms -> ResumeDto  trace=c8675a89
+19:43:36.463 talent-profiles-api INFO gRPC talent.TalentProfilesService/GetResume from ipv6:[::1]:60756 -> OK in 8.2 ms  trace=c8675a89
+19:43:36.464 talent-profiles-api INFO Request finished POST /talent.TalentProfilesService/GetResume with 200 in 8 ms  trace=c8675a89
+19:43:36.464 aggregator          DEBU gRPC call talent.TalentProfilesService/GetResume -> OK in 10.5 ms  trace=c8675a89
+19:43:36.464 aggregator          INFO talent-profiles-api responded in 10 ms via grpc (resume 650000000000000000001001: ok, cache: n/a)  trace=c8675a89
+19:43:36.465 aggregator          INFO Application card 1 built: 5/5 sources ok, 0 warnings  trace=c8675a89
+19:43:36.467 aggregator          DEBU Cache set aggregator:application:1:card (aggregator-card): 4744 bytes  trace=c8675a89
+19:43:36.468 aggregator          INFO Request finished GET /api/aggregator/applications/1/full with 200 in 44 ms  trace=c8675a89
+19:43:36.468 gateway             INFO Received HTTP/2.0 response 200.  trace=c8675a89
+19:43:36.469 gateway             INFO GET /api/aggregator/applications/1/full -> route aggregator (cluster aggregator): 200 in 46.6 ms, 3759 bytes, client ::1  trace=c8675a89
+19:43:36.469 gateway             INFO Request finished GET /api/aggregator/applications/1/full with 200 in 46 ms  trace=c8675a89
+
+## [lab06-404] неіснуюча заявка: gRPC NOT_FOUND від recruitment-api -> 404 Aggregator (без повторів)
+19:43:38.894 gateway             INFO Request started GET /api/aggregator/applications/999999/full from ::1  trace=427c7850
+19:43:38.894 gateway             INFO Routing GET /api/aggregator/applications/999999/full via route aggregator to cluster aggregator at https://localhost:7290/ (team platform, version v1)  trace=427c7850
+19:43:38.895 gateway             INFO Proxying to https://localhost:7290/api/aggregator/applications/999999/full HTTP/2 RequestVersionOrLower   trace=427c7850
+19:43:38.896 aggregator          INFO Request started GET /api/aggregator/applications/999999/full from ::1  trace=427c7850
+19:43:38.899 aggregator          INFO Calling recruitment-api for application 999999  trace=427c7850
+19:43:38.901 recruitment-api     INFO Request started POST /hiring.HiringService/GetApplication from ::1  trace=427c7850
+19:43:38.910 recruitment-api     WARN gRPC hiring.HiringService/GetApplication from ipv6:[::1]:60749 -> NotFound in 8.5 ms  trace=427c7850
+19:43:38.927 recruitment-api     INFO Error status code 'NotFound' with detail 'Application with key '999999' was not found.' raised.  trace=427c7850
+19:43:38.928 recruitment-api     INFO Request finished POST /hiring.HiringService/GetApplication with 200 in 26 ms  trace=427c7850
+19:43:38.935 aggregator          INFO Call failed with gRPC error status. Status code: 'NotFound', Message: 'Application with key '999999' was not found.'.  trace=427c7850
+19:43:38.938 aggregator          DEBU gRPC call hiring.HiringService/GetApplication -> NotFound in 38 ms  trace=427c7850
+19:43:38.938 aggregator          INFO recruitment-api responded in 38 ms via grpc (application 999999: not found, cache: n/a)  trace=427c7850
+19:43:38.938 aggregator          DEBU Cache miss aggregator:application:999999:card (aggregator-card, http): source returned nothing in 38.6 ms, not cached  trace=427c7850
+19:43:38.947 aggregator          INFO Request finished GET /api/aggregator/applications/999999/full with 404 in 51 ms  trace=427c7850
+19:43:38.948 gateway             INFO Received HTTP/2.0 response 404.  trace=427c7850
+19:43:38.948 gateway             WARN GET /api/aggregator/applications/999999/full -> route aggregator (cluster aggregator): 404 in 54 ms, 248 bytes, client ::1  trace=427c7850
+19:43:38.949 gateway             INFO Request finished GET /api/aggregator/applications/999999/full with 404 in 54 ms  trace=427c7850
