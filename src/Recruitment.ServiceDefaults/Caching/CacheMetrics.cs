@@ -47,7 +47,7 @@ public sealed class CacheMetrics
         _hits = meter.CreateCounter<long>("cache.hits", "{lookup}", "Cache lookups served by the cache level");
         _misses = meter.CreateCounter<long>("cache.misses", "{lookup}", "Cache lookups not found on the cache level");
         _invalidations = meter.CreateCounter<long>("cache.invalidations", "{key}", "Keys invalidated after data changes");
-        _evictions = meter.CreateCounter<long>("cache.evictions", "{entry}", "Entries removed from the in-memory cache");
+        _evictions = meter.CreateCounter<long>("cache.evictions", "{entry}", "Entries removed from the in-memory cache, by reason");
         _errors = meter.CreateCounter<long>("cache.errors", "{error}", "Failed distributed cache (Redis) operations");
         _duration = meter.CreateHistogram<double>("cache.operation.duration", "ms", "Duration of cache operations");
 
@@ -80,9 +80,17 @@ public sealed class CacheMetrics
         _invalidations.Add(keys, new TagList { { "cache.reason", reason }, { "cache.origin", remote ? "remote" : "local" } });
     }
 
+    /// <summary>
+    /// Метрика — усі вилучення з причиною (Removed — інвалідація, Replaced — перезапис, Expired, Capacity);
+    /// лічильник для health check — лише справжні витіснення: TTL і переповнення SizeLimit.
+    /// </summary>
     public void Evicted(EvictionReason reason)
     {
-        Interlocked.Increment(ref _evictionCount);
+        if (reason is EvictionReason.Expired or EvictionReason.Capacity or EvictionReason.TokenExpired)
+        {
+            Interlocked.Increment(ref _evictionCount);
+        }
+
         _evictions.Add(1, new KeyValuePair<string, object?>("cache.eviction_reason", reason.ToString()));
     }
 
