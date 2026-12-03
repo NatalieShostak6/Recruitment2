@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.Http.Resilience;
 using Recruitment.Aggregator.Aggregation;
 using Recruitment.Aggregator.Clients;
+using Recruitment.ServiceDefaults.Caching;
 using Recruitment.ServiceDefaults.Correlation;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -11,25 +11,18 @@ var builder = WebApplication.CreateBuilder(args);
 // Логування, трасування, health checks, service discovery, resilience і CorrelationIdHandler для всіх HttpClient.
 builder.AddServiceDefaults();
 
-// Typed HttpClients: адреса — ЛОГІЧНЕ ім'я ресурсу AppHost, а не localhost:port.
-// "https+http" — HTTPS, якщо сервіс його має, інакше HTTP; реальну адресу підставляє service discovery.
-builder.Services.AddHttpClient<HiringClient>(client => client.BaseAddress = new("https+http://recruitment-api"));
-builder.Services.AddHttpClient<CatalogClient>(client => client.BaseAddress = new("https+http://vacancy-catalog-api"));
-builder.Services.AddHttpClient<TalentProfilesClient>(client => client.BaseAddress = new("https+http://talent-profiles-api"));
+// Лаб. 06: Redis (L2) — кеш зібраних відповідей і підписка на події змін сервісів (pub/sub).
+builder.AddTwoLevelCache();
 
-// Агрегатор має відповісти швидко й тоді, коли сервіс лежить: коротший таймаут спроби й один швидкий повтор
-// замість типових трьох з експоненційною паузою. Зупинений в Aspire сервіс не відмовляє в з'єднанні (проксі Aspire
-// приймає його й чекає), тож недоступність проявляється як timeout — без цих значень часткова відповідь
-// чекала б десятки секунд (детальніше про resilience — Лаб. 07).
-builder.Services.ConfigureAll<HttpStandardResilienceOptions>(options =>
-{
-    options.Retry.MaxRetryAttempts = 1;
-    options.Retry.Delay = TimeSpan.FromMilliseconds(200);
-    options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(2);
-    options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(5);
-});
+// Джерела даних: gRPC-клієнти (Лаб. 06, за замовчуванням) і REST-клієнти (Лаб. 05) — адреса кожного з них — ЛОГІЧНЕ
+// ім'я ресурсу AppHost, реальну підставляє service discovery. Див. UpstreamRegistration.
+builder.AddUpstreamSources();
 
 builder.Services.AddScoped<RecruitmentAggregator>();
+builder.Services.Configure<AggregatedCacheOptions>(builder.Configuration.GetSection(AggregatedCacheOptions.SectionName));
+builder.Services.AddScoped<CachedRecruitmentAggregator>();
+// Singleton: шина інвалідації викликає слухачів поза запитом (з кореневого контейнера).
+builder.Services.AddSingleton<ICacheInvalidationListener, AggregatedResponseInvalidation>();
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>

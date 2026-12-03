@@ -2,9 +2,9 @@
 
   <!--
     AGGREGATOR (Aggregator Pattern) — одна відповідь з даними кількох мікросервісів. Паралельно (Task.WhenAll)
-    опитує recruitment-api (Hiring), vacancy-catalog-api (Vacancy Catalog) і talent-profiles-api (Talent Profiles)
-    через typed HttpClients із service discovery; недоступність одного сервісу дає часткову відповідь з Warnings.
-    Власної бази не має.
+    опитує recruitment-api (Hiring), vacancy-catalog-api (Vacancy Catalog) і talent-profiles-api (Talent Profiles);
+    недоступність одного сервісу дає часткову відповідь з Warnings. Власної бази не має.
+    Лаб. 05 — REST через typed HttpClients; Лаб. 06 — gRPC-клієнти (за замовчуванням) і кеш зібраних відповідей у Redis.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -21,6 +21,23 @@
 
   <ItemGroup>
     <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
+    <!-- Лаб. 06: AddGrpcClient (фабрика gRPC-клієнтів поверх IHttpClientFactory: service discovery, обробники
+         ServiceDefaults, interceptor) і Grpc.Tools — генерація клієнтських класів із .proto сервісів. -->
+    <PackageReference Include="Grpc.Net.ClientFactory" Version="2.85.0" />
+    <PackageReference Include="Grpc.Tools" Version="2.86.0" PrivateAssets="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Клієнти генеруються з ТИХ САМИХ .proto, що й сервери (файли не копіюються — посилання), тож контракт
+      один на обидві сторони. Спільні типи (common.proto) лише імпортуються: класи беруться з ServiceDefaults.
+    -->
+    <Protobuf Include="..\VacancyCatalog.Api\Protos\catalog.proto" Link="Protos\catalog.proto" GrpcServices="Client"
+              ProtoRoot="..\VacancyCatalog.Api\Protos" AdditionalImportDirs="..\Recruitment.ServiceDefaults\Protos" />
+    <Protobuf Include="..\Recruitment.Api\Protos\hiring.proto" Link="Protos\hiring.proto" GrpcServices="Client"
+              ProtoRoot="..\Recruitment.Api\Protos" AdditionalImportDirs="..\Recruitment.ServiceDefaults\Protos" />
+    <Protobuf Include="..\TalentProfiles.WebApi\Protos\talent.proto" Link="Protos\talent.proto" GrpcServices="Client"
+              ProtoRoot="..\TalentProfiles.WebApi\Protos" />
   </ItemGroup>
 
   <ItemGroup>

@@ -121,5 +121,10 @@ public sealed record InterviewStatsSection(int Rounds, double AverageScore, IRea
 /// <summary>
 /// Як відпрацював кожен виклик: <c>ok</c> / <c>not-found</c> / <c>unavailable</c> / <c>skipped</c> і тривалість —
 /// видно, що виклики йшли паралельно (тривалість відповіді ≈ найповільніший виклик, а не їх сума).
+/// <para>
+/// Лаб. 06: <c>transport</c> — <c>grpc</c> або <c>http</c>; <c>cache</c> — що відповів кеш сервісу (trailer
+/// <c>x-cache</c> / заголовок <c>X-Cache</c>, наприклад <c>vacancy=HIT-L1</c>); немає — сервіс цей запит не кешує.
+/// </para>
 /// </summary>
-public sealed record SourceStatusDto(string Service, string Resource, string Status, long ElapsedMs, string? Error);
+public sealed record SourceStatusDto(string Service, string Resource, string Status, long ElapsedMs, string? Error,
+    string? Transport = null, string? Cache = null);
