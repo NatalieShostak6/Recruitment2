@@ -1,0 +1,103 @@
+// gRPC-контракт Talent Profiles (talent-profiles-api, Лаб. 06) — внутрішні виклики Aggregator.
+// Сервер генерується в TalentProfiles.WebApi, клієнт — у Recruitment.Aggregator. Номери полів після публікації
+// не змінюються. Персональних даних кандидата (email, телефон, контакти) контракт не передає — вони Aggregator не потрібні.
+
+syntax = "proto3";
+
+package talent;
+
+option csharp_namespace = "TalentProfiles.Grpc";
+
+import "google/protobuf/timestamp.proto";
+
+service TalentProfilesService {
+  // Нотатки співбесід заявки (від першого раунду). Кешуються на рівні gRPC-сервісу; x-cache — у trailers.
+  rpc ListApplicationInterviews (ListApplicationInterviewsRequest) returns (ListApplicationInterviewsResponse);
+
+  // Резюме (навички, теги). NOT_FOUND — немає; INVALID_ARGUMENT — id не ObjectId.
+  rpc GetResume (GetResumeRequest) returns (Resume);
+
+  // Підсумки співбесід по вакансіях (aggregation pipeline, кешується). vacancy_id задано — лише одна вакансія.
+  rpc GetInterviewStats (GetInterviewStatsRequest) returns (GetInterviewStatsResponse);
+}
+
+message ListApplicationInterviewsRequest {
+  int64 application_id = 1;
+}
+
+message ListApplicationInterviewsResponse {
+  repeated InterviewNote notes = 1;
+}
+
+message InterviewNote {
+  string id = 1;                  // ObjectId (24 hex)
+  int64 application_id = 2;
+  string resume_id = 3;
+  string vacancy_title = 4;
+  int32 round = 5;
+  InterviewStage stage = 6;
+  string interviewer_name = 7;
+  double total_score = 8;         // середнє оцінок 0–10 (не гроші — double доречний)
+  Recommendation recommendation = 9;
+  int32 comments_count = 10;
+  google.protobuf.Timestamp created_at = 11;
+}
+
+message GetResumeRequest {
+  string id = 1;
+}
+
+message Resume {
+  string id = 1;
+  int64 candidate_id = 2;
+  string candidate_full_name = 3;
+  optional string headline = 4;
+  optional string summary = 5;
+  repeated ResumeSkill skills = 6;
+  repeated string tags = 7;
+}
+
+message ResumeSkill {
+  string name = 1;
+  optional int32 years = 2;
+  SkillLevel level = 3;           // UNSPECIFIED — рівень не вказано
+}
+
+message GetInterviewStatsRequest {
+  optional int64 vacancy_id = 1;  // не задано — усі вакансії
+}
+
+message GetInterviewStatsResponse {
+  repeated VacancyInterviewStats stats = 1;
+}
+
+message VacancyInterviewStats {
+  int64 vacancy_id = 1;
+  string vacancy_title = 2;
+  int32 rounds = 3;
+  double average_total = 4;
+  map<string, int32> recommendations = 5;  // "Hire" -> 2, "Hold" -> 1
+}
+
+enum InterviewStage {
+  INTERVIEW_STAGE_UNSPECIFIED = 0;
+  INTERVIEW_STAGE_SCREENING = 1;
+  INTERVIEW_STAGE_TECHNICAL = 2;
+  INTERVIEW_STAGE_FINAL = 3;
+}
+
+enum Recommendation {
+  RECOMMENDATION_UNSPECIFIED = 0;
+  RECOMMENDATION_STRONG_HIRE = 1;
+  RECOMMENDATION_HIRE = 2;
+  RECOMMENDATION_HOLD = 3;
+  RECOMMENDATION_NO_HIRE = 4;
+}
+
+enum SkillLevel {
+  SKILL_LEVEL_UNSPECIFIED = 0;
+  SKILL_LEVEL_BASIC = 1;
+  SKILL_LEVEL_INTERMEDIATE = 2;
+  SKILL_LEVEL_ADVANCED = 3;
+  SKILL_LEVEL_EXPERT = 4;
+}

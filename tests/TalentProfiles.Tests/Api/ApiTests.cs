@@ -251,7 +251,12 @@ public sealed class ApiTests(MongoFixture mongo) : IAsyncLifetime
             Assert.Contains($"\"{path}\"", swagger);
         }
 
-        Assert.Equal("Healthy", await _client.GetStringAsync("/health"));
+        // Лаб. 06: /health повертає JSON з усіма перевірками (у т. ч. "cache": L1, Redis, pub/sub), а не лише рядок.
+        var health = JsonDocument.Parse(await _client.GetStringAsync("/health")).RootElement;
+        Assert.Equal("Healthy", health.GetProperty("status").GetString());
+        var checks = health.GetProperty("checks").EnumerateArray().Select(c => c.GetProperty("name").GetString()).ToList();
+        Assert.Contains("mongodb", checks);
+        Assert.Contains("cache", checks);
     }
 }
 
